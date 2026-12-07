@@ -1,7 +1,7 @@
 // Sessão: login, abertura do cofre e sincronização cifrada com a nuvem (em tempo real).
 //
 // Cada pedaço dos dados vira um "registro":
-//   config, categorias, regras (um registro cada) e cada transação e boleto (um registro por item).
+//   config, categorias, regras (um registro cada) e cada transação, boleto e conexão de banco (um registro por item).
 // A cada alteração, compara com o que já foi enviado e sobe só o que mudou, sempre cifrado.
 import * as cripto from './cripto.js';
 
@@ -27,23 +27,25 @@ export function criarSessao({ nuvem, store, iteracoes = cripto.ITERACOES_PBKDF2 
       { colecao: 'regras', idLocal: 'regras', obj: { lista: d.regras } },
       ...d.transacoes.map(t => ({ colecao: 'transacao', idLocal: t.id, obj: t })),
       ...d.boletos.map(b => ({ colecao: 'boleto', idLocal: b.id, obj: b })),
+      ...(d.conexoes || []).map(c => ({ colecao: 'conexao', idLocal: c.id, obj: c })),
     ];
   }
-  const idLocalDe = (colecao, obj) => (colecao === 'transacao' || colecao === 'boleto') ? obj.id : colecao;
+  const LISTAS = { transacao: 'transacoes', boleto: 'boletos', conexao: 'conexoes' };
+  const idLocalDe = (colecao, obj) => LISTAS[colecao] ? obj.id : colecao;
 
   function aplicar(d, colecao, obj) {
     if (colecao === 'config') d.config = obj;
     else if (colecao === 'categorias') d.categorias = obj;
     else if (colecao === 'regras') d.regras = obj.lista;
-    else {
-      const lista = colecao === 'transacao' ? d.transacoes : d.boletos;
+    else if (LISTAS[colecao]) {
+      const lista = d[LISTAS[colecao]] = d[LISTAS[colecao]] || [];
       const i = lista.findIndex(x => x.id === obj.id);
       if (i >= 0) lista[i] = obj; else lista.push(obj);
     }
   }
   function remover(d, { colecao, idLocal }) {
-    if (colecao === 'transacao') d.transacoes = d.transacoes.filter(t => t.id !== idLocal);
-    if (colecao === 'boleto') d.boletos = d.boletos.filter(b => b.id !== idLocal);
+    const k = LISTAS[colecao];
+    if (k) d[k] = (d[k] || []).filter(x => x.id !== idLocal);
   }
 
   async function idDe(colecao, idLocal) {
@@ -131,7 +133,7 @@ export function criarSessao({ nuvem, store, iteracoes = cripto.ITERACOES_PBKDF2 
     enviados.clear(); referencia.clear(); idsCache.clear();
     const linhas = await nuvem.listarRegistros();
     const d = store.padrao();
-    d.transacoes = []; d.boletos = [];
+    d.transacoes = []; d.boletos = []; d.conexoes = [];
     let ilegiveis = 0;
     for (const l of linhas) {
       if (l.excluido) continue;

@@ -78,6 +78,7 @@ export function padrao() {
     },
     regras: regrasSugeridas(),
     transacoes: [],   // {id, data:'AAAA-MM-DD', descricao, valor>0, tipo:'entrada'|'saida', categoria, conta, origem:'banco'|'manual'}
+    conexoes: [],     // {id, nome, itemId (Pluggy), banco, status, ultimaBusca, ultimoErro} — Open Finance
     boletos: [],      // {id, descricao, valor, dia, categoria, repeticao:'mensal'|'unico'|'parcelado', inicio:'AAAA-MM', parcelas, pagamentos:{'AAAA-MM':{data, valor, transacaoId}}}
   };
 }
@@ -265,6 +266,21 @@ function tentarVincularBoleto(t) {
   }
   return false;
 }
+
+// ---------- conexões de banco (Open Finance) ----------
+/** Inclui ou altera uma conexão. Guarda só o necessário (o identificador da Pluggy vai cifrado como o resto). */
+export function salvarConexao(c) {
+  d.conexoes = d.conexoes || [];
+  const x = c.id && d.conexoes.find(y => y.id === c.id);
+  if (c.id && !x) return null; // foi removida enquanto buscava
+  if (x) Object.assign(x, c);
+  else d.conexoes.push({ ...c, id: novoId('cx-'), criadaEm: new Date().toISOString() });
+  salvar();
+  return x || d.conexoes[d.conexoes.length - 1];
+}
+/** Remove a conexão. Os lançamentos que já vieram do banco ficam. */
+export function removerConexao(id) { d.conexoes = (d.conexoes || []).filter(c => c.id !== id); salvar(); }
+export const conexoes = () => d.conexoes || [];
 
 // ---------- boletos (contas fora da fatura) ----------
 export function salvarBoleto(b) {

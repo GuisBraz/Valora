@@ -8,7 +8,7 @@ Controle financeiro pessoal com **criptografia ponta a ponta**. Funciona como um
    - conta com e-mail e senha; o Supabase nunca recebe a senha real
    - dados cifrados no aparelho (AES-256-GCM) e sincronizados em tempo real entre aparelhos
    - código de recuperação, troca de senha, bloqueio automático após 5 min em segundo plano
-2. **Open Finance com 2 bancos**: leitura automática via agregador (Pluggy), tratamento dos dados extraídos
+2. **Open Finance com 2 bancos** ✅ código pronto: leitura via MeuPluggy (grátis), dados cifrados no aparelho. Configuração em [docs/OPEN-FINANCE.md](docs/OPEN-FINANCE.md)
 3. **App de celular em Python** conversando em tempo real com o site (mesmo Supabase, mesma criptografia: veja [docs/CRIPTOGRAFIA.md](docs/CRIPTOGRAFIA.md))
 
 ## Estrutura
@@ -24,10 +24,13 @@ web/                    site (HTML/CSS/JS puro, sem build)
   js/app.js             menu lateral, navegação, formulários e ações
   js/paginas.js         páginas: Início, Entradas e saídas, Custos, Open Finance, Relatórios, Configurações
   js/graficos.js        gráficos em SVG (evolução, rosca, minigráficos) com dica ao passar o mouse
+  js/openfinance.js     conversão dos extratos da Pluggy em lançamentos
   js/util.js            formatação (R$, datas) e cores do modo escuro
   vendor/supabase.js    @supabase/supabase-js 2.119.2 (UMD)
 supabase/migrations/    tabelas e regras de segurança (RLS)
+supabase/functions/     intermediário do Open Finance (guarda a chave da Pluggy)
 docs/CRIPTOGRAFIA.md    especificação da criptografia
+docs/OPEN-FINANCE.md    passo a passo para ligar os bancos
 tests/                  testes (node --test) e referência em Python
 ```
 

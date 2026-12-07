@@ -3,6 +3,7 @@ import * as store from './store.js';
 import * as paginas from './paginas.js';
 import { brl, esc, nomeMes, dataCurta, aoTrocarTema, trocarTema, modoEscuro } from './util.js';
 import { esconderDica } from './graficos.js';
+import * as openfinance from './openfinance.js';
 
 const { NAO_CONTAR } = store;
 let sessao = null;
@@ -25,6 +26,7 @@ const estado = {
   mes: store.mesAtual(),
   mov: { tipo: 'todos', cat: null, busca: '' },
   rel: null,
+  buscando: new Set(),   // conexões de banco sendo buscadas agora
 };
 try {
   const p = localStorage.getItem('valora:pagina');
@@ -283,6 +285,72 @@ function formTrocarSenha() {
     <button class="botao largo" data-acao="salvar-senha">Trocar senha</button>`);
 }
 
+// ---------- Open Finance ----------
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function formConexao(c = {}) {
+  const nova = !c.id;
+  abrirFolha(`<h3>${nova ? 'Conectar banco' : 'Editar conexão'}</h3>
+    ${nova ? `<p class="nota">Cole o <b>Item ID</b> do banco que aparece no painel da Pluggy depois de conectar o MeuPluggy. Ele fica guardado cifrado, como o resto dos seus dados.</p>` : ''}
+    <label class="campo"><span>Nome no Valora</span><input name="nome" value="${esc(c.nome || '')}" placeholder="Ex.: Nubank, Itaú" maxlength="30"></label>
+    <label class="campo"><span>Item ID (Pluggy)</span><input name="itemId" value="${esc(c.itemId || '')}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false" style="font-family:var(--f-mono);font-size:14px"></label>
+    <div class="botoes">
+      <button class="botao" data-acao="salvar-conexao" style="flex:1">${nova ? 'Conectar e buscar' : 'Salvar'}</button>
+      ${!nova ? '<button class="botao perigo" data-acao="remover-conexao">Remover</button>' : ''}
+    </div>`);
+  formConexao.atual = c;
+}
+
+async function salvarConexaoDaFolha(el) {
+  const f = lerForm(folhaCorpo);
+  const nome = f.nome.trim(), itemId = f.itemId.trim().toLowerCase();
+  if (!nome) return aviso('Dê um nome (ex.: Nubank)');
+  if (!UUID.test(itemId)) return aviso('O Item ID tem o formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
+  if (store.conexoes().some(c => c.itemId === itemId && c.id !== formConexao.atual.id)) return aviso('Esse banco já está conectado');
+  el.disabled = true; el.textContent = 'Conferindo…';
+  try {
+    const info = await openfinance.chamar(sessao.nuvem, { acao: 'conexao', itemId });
+    const c = store.salvarConexao({ ...formConexao.atual, nome, itemId, banco: info.banco, status: info.status, atualizadoNoBanco: info.atualizadoEm });
+    fecharFolha();
+    await buscarConexao(c.id);
+  } catch (e) {
+    aviso(e.message); el.disabled = false; el.textContent = 'Tentar de novo';
+  }
+}
+
+/** Busca os lançamentos de uma conexão, aplica as regras e salva (cifrado). */
+async function buscarConexao(id, { silencioso = false } = {}) {
+  const c = store.conexoes().find(x => x.id === id);
+  if (!c || estado.buscando.has(id)) return null;
+  estado.buscando.add(id); render();
+  try {
+    const resp = await openfinance.chamar(sessao.nuvem, { acao: 'transacoes', itemId: c.itemId, de: openfinance.buscarDesde(c) });
+    if (!sessao.aberta) return null; // bloqueou no meio da busca: não mexe nos dados
+    const r = store.importarTransacoes(openfinance.converter(resp, c.nome));
+    store.salvarConexao({
+      id, banco: resp.conexao.banco, status: resp.conexao.status, atualizadoNoBanco: resp.conexao.atualizadoEm,
+      ultimaBusca: new Date().toISOString(), ultimoErro: null, ultimasNovas: r.novas,
+      contas: (resp.contas || []).map(k => ({ nome: openfinance.nomeDaConta(k, c.nome, resp.contas), saldo: typeof k.saldo === 'number' ? k.saldo : null })),
+    });
+    if (!silencioso || r.novas) aviso(`${c.nome}: ${r.novas ? `${r.novas} ${r.novas === 1 ? 'lançamento novo' : 'lançamentos novos'}` : 'nada novo'}${r.vinculadas ? ` · ${r.vinculadas} boleto(s) pago(s)` : ''}`);
+    return r;
+  } catch (e) {
+    if (!sessao.aberta) return null;
+    store.salvarConexao({ id, ultimoErro: e.message });
+    if (!silencioso) aviso(`${c.nome}: ${e.message}`);
+    return null;
+  } finally {
+    estado.buscando.delete(id);
+    if (document.body.dataset.modo === 'app') render();
+  }
+}
+
+/** Ao abrir o app: busca em segundo plano as conexões com mais de 6 horas sem busca. */
+async function buscarAoAbrir() {
+  const velhas = store.conexoes().filter(c => !c.ultimaBusca || Date.now() - new Date(c.ultimaBusca) > 6 * 3600e3);
+  for (const c of velhas) await buscarConexao(c.id, { silencioso: true });
+}
+
 /** Explica a conta do "Ainda posso gastar". */
 function verConta() {
   const r = store.resumo(estado.mes);
@@ -319,6 +387,15 @@ const acoes = {
   'nova-transacao': el => formTransacao({ tipo: el.dataset.tipo }),
   'novo-boleto': () => formBoleto(),
   'ver-conta': verConta,
+  'conectar-banco': () => formConexao(),
+  'editar-conexao': el => formConexao({ ...store.conexoes().find(c => c.id === el.dataset.id) }),
+  'salvar-conexao': salvarConexaoDaFolha,
+  'remover-conexao': () => {
+    if (!confirm('Remover esta conexão? Os lançamentos que já vieram do banco continuam no Valora.')) return;
+    store.removerConexao(formConexao.atual.id); fecharFolha();
+  },
+  'buscar-conexao': el => buscarConexao(el.dataset.id),
+  'buscar-todos': async () => { for (const c of store.conexoes()) await buscarConexao(c.id); },
   'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); },
   'filtrar': el => {
     const cat = el.dataset.cat;
@@ -476,7 +553,9 @@ export function mostrarApp(s, { sair }) {
   if (!ligado) { store.assinar(() => { if (document.body.dataset.modo === 'app') render(); }); ligado = true; }
   estado.mes = store.mesAtual();
   estado.rel = null;
+  estado.buscando.clear();
   fecharFolha();
   render();
+  setTimeout(() => { if (sessao === s && s.aberta) buscarAoAbrir(); }, 1500);
 }
 export { fecharFolha };

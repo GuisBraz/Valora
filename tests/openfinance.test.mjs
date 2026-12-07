@@ -1,0 +1,61 @@
+// Conversão dos dados da Pluggy em lançamentos do Valora (sem rede).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { converter, diaBR, buscarDesde, nomeDaConta } from '../web/js/openfinance.js';
+
+const resposta = {
+  contas: [
+    { id: 'c1', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta', numero: '12345-6' },
+    { id: 'c2', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'Ultravioleta', numero: '9876' },
+  ],
+  transacoes: [
+    { id: 't1', contaId: 'c1', data: '2026-12-05T03:00:00.000Z', descricao: 'SALARIO EMPRESA', valor: 5200, tipo: 'CREDIT', situacao: 'POSTED' },
+    { id: 't2', contaId: 'c1', data: '2026-12-06T03:00:00.000Z', descricao: 'PIX  ENVIADO   FULANO', valor: -60, tipo: 'DEBIT', situacao: 'POSTED' },
+    { id: 't3', contaId: 'c2', data: '2026-12-06T15:30:00.000Z', descricao: 'POSTO SHELL', valor: 180, tipo: 'DEBIT', situacao: 'POSTED' },
+    { id: 't4', contaId: 'c2', data: '2026-12-06T15:30:00.000Z', descricao: 'LOJA X', valor: 99, tipo: 'DEBIT', situacao: 'PENDING' },
+    { id: 't5', contaId: 'c2', data: '2026-12-02T03:00:00.000Z', descricao: 'Pagamento recebido', valor: -2310.55, tipo: 'CREDIT', situacao: 'POSTED' },
+    { id: 't6', contaId: 'c2', data: '2026-12-03T03:00:00.000Z', descricao: 'CURSO ONLINE', valor: 120, tipo: 'DEBIT', situacao: 'POSTED', parcela: '2/6' },
+  ],
+};
+
+test('converte tipos, contas, valores e datas', () => {
+  const l = converter(resposta, 'Nubank');
+  assert.equal(l.length, 5, 'pendente fica de fora');
+  const t1 = l.find(x => x.idExterno === 'pluggy-t1');
+  assert.deepEqual(t1, { idExterno: 'pluggy-t1', data: '2026-12-05', descricao: 'SALARIO EMPRESA', valor: 5200, tipo: 'entrada', conta: 'Nubank' });
+  const t2 = l.find(x => x.idExterno === 'pluggy-t2');
+  assert.equal(t2.tipo, 'saida'); assert.equal(t2.valor, 60); assert.equal(t2.descricao, 'PIX ENVIADO FULANO');
+  const t3 = l.find(x => x.idExterno === 'pluggy-t3');
+  assert.equal(t3.conta, 'Cartão Nubank'); assert.equal(t3.tipo, 'saida'); assert.equal(t3.data, '2026-12-06');
+  assert.equal(l.find(x => x.idExterno === 'pluggy-t5').tipo, 'entrada');
+  assert.equal(l.find(x => x.idExterno === 'pluggy-t6').descricao, 'CURSO ONLINE (2/6)');
+});
+
+test('data no horário de Brasília', () => {
+  assert.equal(diaBR('2026-12-06T02:30:00.000Z'), '2026-12-05'); // 23h30 do dia 5 em Brasília
+  assert.equal(diaBR('2026-12-06'), '2026-12-06');
+});
+
+test('nomes das contas', () => {
+  const contas = [{ id: 'a', tipo: 'BANK', subtipo: 'SAVINGS_ACCOUNT' }, { id: 'b', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT' }];
+  assert.equal(nomeDaConta(contas[0], 'Itaú', contas), 'Itaú Poupança');
+  assert.equal(nomeDaConta(contas[1], 'Itaú', contas), 'Itaú');
+});
+
+test('janela de busca', () => {
+  const hoje = new Date('2026-12-07T12:00:00Z');
+  assert.equal(buscarDesde({}, hoje), '2026-09-06');
+  assert.equal(buscarDesde({ ultimaBusca: '2026-12-07T12:00:00Z' }, hoje), '2026-11-27');
+});
+
+test('buscar de novo não duplica no store', async () => {
+  const store = await import('../web/js/store.js?of');
+  const l = converter(resposta, 'Nubank');
+  const a = store.importarTransacoes(l);
+  const b = store.importarTransacoes(l);
+  assert.equal(a.novas, 5);
+  assert.equal(b.novas, 0);
+  const shell = store.dados().transacoes.find(t => t.id === 'of-pluggy-t3');
+  assert.equal(shell.categoria, 'Moto', 'regra fixa POSTO/SHELL → Moto');
+  assert.equal(store.dados().transacoes.find(t => t.id === 'of-pluggy-t5').categoria, store.NAO_CONTAR, 'pagamento da fatura não conta');
+});

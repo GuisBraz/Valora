@@ -85,3 +85,24 @@ export function assinarRegistros(fn) {
     .subscribe();
   return () => sb.removeChannel(canal);
 }
+
+/** Chama uma função do Supabase (ex.: o intermediário do Open Finance) com o login atual. */
+export async function chamarFuncao(nome, corpo) {
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error('Entre no Valora de novo.');
+  let r;
+  try {
+    r = await fetch(`${SUPABASE_URL}/functions/v1/${nome}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(corpo),
+    });
+  } catch {
+    throw new Error('Não deu para falar com o intermediário do Open Finance (sem internet ou função ainda não publicada no Supabase).');
+  }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404 && !j.erro) throw new Error('O intermediário do Open Finance ainda não foi publicado no Supabase.');
+  if (!r.ok) throw new Error(j.erro || j.message || `Erro ${r.status} no intermediário.`);
+  return j;
+}

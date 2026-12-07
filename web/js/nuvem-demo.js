@@ -30,5 +30,27 @@ export function criarNuvemDemo() {
       for (const l of linhas) { registros.set(l.id, { ...l }); ouvintes.forEach(fn => fn({ ...l })); }
     },
     assinarRegistros(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); },
+    /** Open Finance de mentira: devolve um extrato inventado para qualquer identificador. */
+    async chamarFuncao(nome, { acao, itemId }) {
+      await new Promise(r => setTimeout(r, 600));
+      const conexao = { itemId, banco: 'Banco Demonstração', status: 'UPDATED', atualizadoEm: new Date().toISOString(), erro: null };
+      if (acao === 'conexao') return conexao;
+      const dia = n => new Date(Date.now() - n * 864e5).toISOString();
+      const base = itemId.slice(0, 8);
+      return {
+        conexao,
+        contas: [
+          { id: base + '-cc', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta corrente', numero: '0001', saldo: 1520.4 },
+          { id: base + '-cartao', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'Cartão', numero: '4321', saldo: -870.1 },
+        ],
+        transacoes: [
+          { id: base + '-1', contaId: base + '-cc', data: dia(1), descricao: 'PIX RECEBIDO REEMBOLSO', valor: 85, tipo: 'CREDIT', situacao: 'POSTED' },
+          { id: base + '-2', contaId: base + '-cc', data: dia(2), descricao: 'CONTA DE ENERGIA', valor: -189.9, tipo: 'DEBIT', situacao: 'POSTED' },
+          { id: base + '-3', contaId: base + '-cartao', data: dia(1), descricao: 'SUPERMERCADO DEMO', valor: 152.37, tipo: 'DEBIT', situacao: 'POSTED' },
+          { id: base + '-4', contaId: base + '-cartao', data: dia(3), descricao: 'UBER *TRIP', valor: 23.5, tipo: 'DEBIT', situacao: 'POSTED' },
+          { id: base + '-5', contaId: base + '-cartao', data: dia(0), descricao: 'COMPRA PENDENTE', valor: 40, tipo: 'DEBIT', situacao: 'PENDING' },
+        ],
+      };
+    },
   };
 }

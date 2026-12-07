@@ -2,9 +2,10 @@
 import * as store from './store.js';
 import { brl, esc, nomeMes, mesCurto, dataCurta, diaLongo, nomeCat, iniciais, pct, variacao, corTema } from './util.js';
 import * as graficos from './graficos.js';
+import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.1';
+const VERSAO = '2.2';
 
 // ---------- peças reutilizadas ----------
 function itemTransacao(t) {
@@ -334,17 +335,25 @@ export function bancos(estado) {
   const total = itens.reduce((s, b) => s + b.valor, 0);
   const pago = itens.filter(b => b.pagamento).reduce((s, b) => s + b.valor, 0);
   const contas = store.contasDisponiveis().filter(c => c !== 'Boleto');
+  const cx = store.conexoes();
   const porConta = c => {
     const l = store.dados().transacoes.filter(t => (t.conta || 'Sem conta') === c && t.data.startsWith(estado.mes) && t.categoria !== NAO_CONTAR);
     return { n: l.length, saidas: l.filter(t => t.tipo === 'saida').reduce((s, t) => s + t.valor, 0), entradas: l.filter(t => t.tipo === 'entrada').reduce((s, t) => s + t.valor, 0) };
   };
   return `
   <section class="cartao">
-    <div class="cartao-topo"><h2>Bancos conectados</h2><span class="selo">etapa 2</span></div>
-    <p class="nota">A leitura automática pelo Open Finance entra na próxima etapa, com 2 bancos. Por enquanto, lance à mão ou use os dados de exemplo.</p>
-    <div class="bancos-slots">
-      ${[1, 2].map(n => `<div class="banco-slot"><span class="banco-ic">🏦</span><span><b>Banco ${n}</b><small>Não conectado</small></span><button class="botao sec peq" disabled>Conectar</button></div>`).join('')}
-    </div>
+    <div class="cartao-topo"><h2>Bancos conectados</h2>
+      <span class="botoes">${cx.length ? `<button class="botao sec peq" data-acao="buscar-todos" ${estado.buscando.size ? 'disabled' : ''}>↻ Buscar todos</button>` : ''}<button class="botao peq" data-acao="conectar-banco">+ Conectar banco</button></span></div>
+    ${cx.length ? `<div class="conexoes">${cx.map(c => linhaConexao(c, estado)).join('')}</div>
+      <p class="nota">Os bancos atualizam no MeuPluggy uma vez por dia. O Valora busca sozinho ao abrir (se a última busca tiver mais de 6 horas) e pelo botão “Buscar”. Os lançamentos chegam, passam pelas suas regras e são cifrados antes de ir para a nuvem.</p>`
+    : `<div class="passos-of">
+        <p class="nota">O Valora lê seus bancos pelo <b>Open Finance</b> usando o <b>MeuPluggy</b> (grátis para uso pessoal). Sem IA: os lançamentos chegam e passam pelas suas regras de categoria.</p>
+        <ol>
+          <li>Crie sua conta em <b>meu.pluggy.ai</b> e autorize seus bancos (o consentimento é feito no app do próprio banco).</li>
+          <li>No painel da Pluggy, conecte o <b>MeuPluggy</b> e copie o <b>Item ID</b> de cada banco.</li>
+          <li>Aqui, clique em <b>+ Conectar banco</b> e cole o Item ID. O passo a passo completo está em <i>docs/OPEN-FINANCE.md</i> no GitHub.</li>
+        </ol>
+      </div>`}
   </section>
 
   <section class="cartao">
@@ -366,6 +375,35 @@ export function bancos(estado) {
     </div>
     ${itens.length ? `<div class="lista">${itens.map(itemBoleto).join('')}</div>` : '<div class="vazio">Nenhum boleto neste mês.</div>'}
   </section>`;
+}
+
+const haQuanto = iso => {
+  if (!iso) return 'nunca';
+  const min = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return `há ${d} ${d === 1 ? 'dia' : 'dias'}`;
+};
+
+function linhaConexao(c, estado) {
+  const buscando = estado.buscando.has(c.id);
+  const ok = c.status === 'UPDATED' && !c.ultimoErro;
+  return `<div class="conexao">
+    <span class="banco-ic ${ok ? 'ok' : ''}">🏦</span>
+    <span class="conexao-meio">
+      <b>${esc(c.nome)}</b>${c.banco && c.banco !== c.nome ? ` <small class="sub">${esc(c.banco)}</small>` : ''}
+      <small class="${c.ultimoErro ? 'neg' : ok ? 'pos' : 'status-amarelo'}">${buscando ? 'Buscando…' : esc(c.ultimoErro || nomeStatus(c.status))}</small>
+      <small class="sub">Última busca ${haQuanto(c.ultimaBusca)}${c.atualizadoNoBanco ? ` · banco atualizado ${haQuanto(c.atualizadoNoBanco)}` : ''}${c.ultimasNovas != null ? ` · ${c.ultimasNovas} ${c.ultimasNovas === 1 ? 'novo' : 'novos'} na última busca` : ''}</small>
+      ${(c.contas || []).length ? `<span class="conexao-contas">${c.contas.map(k => `<span>${esc(k.nome)}${k.saldo != null ? ` <b>${brl(k.saldo)}</b>` : ''}</span>`).join('')}</span>` : ''}
+    </span>
+    <span class="botoes">
+      <button class="botao sec peq" data-acao="buscar-conexao" data-id="${esc(c.id)}" ${buscando ? 'disabled' : ''}>${buscando ? 'Buscando…' : '↻ Buscar'}</button>
+      <button class="botao sec peq" data-acao="editar-conexao" data-id="${esc(c.id)}">Editar</button>
+    </span>
+  </div>`;
 }
 
 // ---------- Relatórios ----------
