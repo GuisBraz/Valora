@@ -4,7 +4,7 @@ import { brl, esc, nomeMes, mesCurto, dataCurta, diaLongo, nomeCat, iniciais, pc
 import * as graficos from './graficos.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.0';
+const VERSAO = '2.1';
 
 // ---------- peças reutilizadas ----------
 function itemTransacao(t) {
@@ -91,7 +91,11 @@ function dicaDoMes(r) {
   if (r.disponivel < 0) return `As saídas previstas já passam do que entra em ${brl(-r.disponivel)}. Veja em <b>Custos por categoria</b> onde dá para cortar.`;
   const acima = cats.filter(c => c.orcamento > 0 && r.progressoMes > 0 && r.progressoMes < 1 && c.gasto > c.orcamento * r.progressoMes * 1.1 + 1)
     .sort((a, b) => b.gasto / b.orcamento - a.gasto / a.orcamento)[0];
-  if (acima) return `<b>${esc(acima.nome)}</b> já usou ${pct(acima.gasto / acima.orcamento)} do estimado com ${pct(r.progressoMes)} do mês. Dá para gastar ${brl(Math.max(0, acima.orcamento - acima.total) / Math.max(1, r.diasRestantes || 1))} por dia nela.`;
+  if (acima) {
+    const porDia = Math.max(0, acima.orcamento - acima.total) / Math.max(1, r.diasRestantes || 1);
+    return `<b>${esc(acima.nome)}</b> já usou ${pct(acima.gasto / acima.orcamento)} do estimado com ${pct(r.progressoMes)} do mês. `
+      + (porDia >= 5 ? `Dá para gastar ${brl(porDia)} por dia nela até o fim do mês.` : 'Segure os gastos nessa categoria até o fim do mês.');
+  }
   if (r.reserva?.falta > 0) return `Faltam ${brl(r.reserva.falta)} para a reserva de emergência ideal deste mês (${r.reserva.percentual}% do salário).`;
   if (r.aClassificar) return `${r.aClassificar} ${r.aClassificar === 1 ? 'lançamento está' : 'lançamentos estão'} sem categoria. Classifique e crie uma regra para os próximos irem sozinhos.`;
   if (r.porDia != null && r.disponivel > 0) return `Tudo no ritmo. Você ainda pode gastar ${brl(r.porDia)} por dia até o fim do mês.`;
@@ -113,7 +117,9 @@ export function inicio(estado) {
   if (r.aClassificar) alertas.push(`<button class="alerta amarelo" data-acao="ver-classificar"><span class="alerta-ic">!</span><span><b>${r.aClassificar} sem categoria</b> Toque para classificar</span></button>`);
   r.boletos.filter(b => b.status === 'vencido').forEach(b => alertas.push(`<button class="alerta vermelho" data-acao="abrir-boleto" data-id="${esc(b.boleto.id)}"><span class="alerta-ic">!</span><span><b>${esc(b.boleto.descricao)} vencido</b> ${brl(b.valor)} em ${dataCurta(b.vencimento)}</span></button>`));
 
+  const temReserva = d.categorias.saida.some(c => c.reserva);
   return `
+  ${temReserva ? '' : avisoSugeridas()}
   <div class="kpis">
     <section class="kpi destaque">
       <div class="kpi-rotulo">Ainda posso gastar</div>
@@ -271,30 +277,26 @@ export function custos(estado) {
   const restante = estimado - real - previsto;
   const temReserva = d.categorias.saida.some(c => c.reserva);
 
-  const cartao = c => {
+  const linha = c => {
     const s = situacao(c, r.progressoMes);
-    const corpo = c.reserva
-      ? `<div class="custo-num"><span>Ideal (${c.percentualSalario || 0}% do salário)</span><b>${brl(c.orcamento)}</b></div>
-         <div class="custo-num"><span>Guardado</span><b>${brl(c.gasto)}</b></div>
-         ${c.previsto ? `<div class="custo-num"><span>Previsto em boletos</span><b>${brl(c.previsto)}</b></div>` : ''}`
-      : `<div class="custo-num"><span>Estimado</span><b>${c.orcamento ? brl(c.orcamento) : '—'}</b></div>
-         <div class="custo-num"><span>Gasto real</span><b>${brl(c.gasto)}</b></div>
-         ${c.previsto ? `<div class="custo-num"><span>Boletos a pagar</span><b>${brl(c.previsto)}</b></div>` : ''}`;
-    const destaque = c.reserva
-      ? (c.orcamento ? (c.total >= c.orcamento ? `<b class="pos">${pct(c.total / c.orcamento)}</b> do ideal` : `<b>${brl(c.orcamento - c.total)}</b> para guardar`) : '<b>—</b>')
-      : c.orcamento ? (c.total > c.orcamento ? `<b class="neg">−${brl(c.total - c.orcamento)}</b> acima` : `<b>${brl(c.orcamento - c.total)}</b> para gastar`) : `<b>${brl(c.total)}</b> no mês`;
-    return `<button class="custo ${c.reserva ? 'reserva' : ''}" data-acao="editar-categoria" data-tipo="saida" data-nome="${esc(c.nome)}">
-      <span class="custo-topo"><span class="custo-ic" style="background:${corTema(c.cor)}">${esc(iniciais(c.nome))}</span><span class="custo-nome">${esc(c.nome)}${c.reserva && c.nome !== store.CATEGORIA_RESERVA ? '<small>Reserva de emergência</small>' : ''}</span><span class="editar" aria-hidden="true">✎</span></span>
-      <span class="custo-destaque">${destaque}</span>
-      ${barraProgresso(c, r.progressoMes, { reserva: c.reserva })}
-      <span class="custo-nums">${corpo}</span>
-      <span class="custo-status status-${s.cls}"><i></i>${s.txt}</span>
+    const rest = c.reserva
+      ? (c.orcamento ? (c.total >= c.orcamento ? '<span class="pos">completa</span>' : brl(c.orcamento - c.total)) : '—')
+      : c.orcamento ? (c.total > c.orcamento ? `<span class="neg">−${brl(c.total - c.orcamento)}</span>` : brl(c.orcamento - c.total)) : '—';
+    const n = (rot, v, cls = '') => `<span class="tc-num ${cls}"><span class="tc-rotulo">${rot}</span><span>${v}</span></span>`;
+    return `<button class="tc-linha ${c.reserva ? 'reserva' : ''}" data-acao="editar-categoria" data-tipo="saida" data-nome="${esc(c.nome)}">
+      <span class="tc-cat"><span class="item-icone" style="background:${corTema(c.cor)}">${esc(iniciais(c.nome))}</span>
+        <span><b>${esc(c.nome)}</b><small>${c.reserva ? `Reserva · ${c.percentualSalario || 0}% do salário` : c.orcamento ? `${pct(c.total / c.orcamento)} do estimado` : 'sem valor estimado'}</small></span></span>
+      ${n(c.reserva ? 'Ideal' : 'Estimado', c.orcamento ? brl(c.orcamento) : '—')}
+      ${n(c.reserva ? 'Guardado' : 'Gasto real', brl(c.gasto))}
+      ${n('A pagar', c.previsto ? brl(c.previsto) : '—', 'tc-apagar')}
+      ${n(c.reserva ? 'Falta' : 'Restante', rest)}
+      <span class="tc-barra">${barraProgresso(c, r.progressoMes, { reserva: c.reserva })}</span>
+      <span class="tc-status tc-status-cel status-${s.cls}"><i></i>${s.txt}</span>
     </button>`;
   };
 
   return `
-  ${temReserva ? '' : `<div class="alerta azul"><span class="alerta-ic">i</span><span><b>Categorias sugeridas</b> Sua conta usa as categorias antigas. Quer incluir Casa, Moto, Boletos, Diversão e Reserva de emergência? Nada é apagado.
-    <button class="botao peq" data-acao="usar-sugeridas">Incluir categorias sugeridas</button></span></div>`}
+  ${temReserva ? '' : avisoSugeridas()}
   <div class="resumo-custos">
     <div class="rc"><span>Estimado no mês</span><b>${brl(estimado)}</b></div>
     <div class="rc"><span>Gasto real</span><b>${brl(real)}</b>${previsto ? `<small>+ ${brl(previsto)} a pagar</small>` : ''}</div>
@@ -303,16 +305,27 @@ export function custos(estado) {
       <span class="barra"><i style="width:${r.progressoMes * 100}%;background:var(--ouro)"></i></span>
       <small>${r.diasRestantes ? `${r.diasRestantes} ${r.diasRestantes === 1 ? 'dia restante' : 'dias restantes'}` : ''}</small></div>
   </div>
-  <div class="legenda custos-leg"><span><i class="leg ritmo-ic"></i>ritmo do mês (quanto já deveria ter ido até hoje)</span><span><i class="leg hachura"></i>boletos a pagar</span></div>
-  <div class="custos-grade">
-    ${cats.map(cartao).join('')}
-    ${semCat?.gasto ? `<button class="custo classificar" data-acao="ver-classificar">
-      <span class="custo-topo"><span class="custo-ic" style="background:var(--amarelo)">?</span><span class="custo-nome">A classificar</span></span>
-      <span class="custo-destaque"><b>${brl(semCat.gasto)}</b> sem categoria</span>
-      <span class="nota">Toque para classificar. Crie regras para os próximos irem sozinhos.</span>
+  <div class="legenda custos-leg"><span><i class="leg ritmo-ic"></i>ritmo do mês (quanto já deveria ter ido até hoje)</span><span><i class="leg hachura"></i>boletos a pagar</span><span>Clique numa categoria para mudar o valor estimado</span></div>
+  <div class="tabela-custos" role="table">
+    <div class="tc-cab" role="row"><span>Categoria</span><span class="tc-num">Estimado</span><span class="tc-num">Gasto real</span><span class="tc-num tc-apagar">A pagar</span><span class="tc-num">Restante</span><span>Progresso</span><span>Situação</span></div>
+    ${cats.map(linha).join('')}
+    ${semCat?.gasto ? `<button class="tc-linha" data-acao="ver-classificar">
+      <span class="tc-cat"><span class="item-icone" style="background:var(--amarelo)">?</span><span><b>A classificar</b><small>clique para classificar</small></span></span>
+      <span class="tc-num"><span class="tc-rotulo">Estimado</span><span>—</span></span>
+      <span class="tc-num"><span class="tc-rotulo">Gasto real</span><span>${brl(semCat.gasto)}</span></span>
+      <span class="tc-num tc-apagar"><span class="tc-rotulo">A pagar</span><span>—</span></span>
+      <span class="tc-num"><span class="tc-rotulo">Restante</span><span>—</span></span>
+      <span class="tc-barra"></span>
+      <span class="tc-status tc-status-cel status-amarelo"><i></i>Sem categoria</span>
     </button>` : ''}
-    <button class="custo novo" data-acao="nova-categoria" data-tipo="saida"><span class="mais">+</span><span>Nova categoria</span></button>
-  </div>`;
+  </div>
+  <div class="tc-acoes"><button class="botao sec" data-acao="nova-categoria" data-tipo="saida">+ Nova categoria</button></div>`;
+}
+
+/** Contas antigas (sem a reserva): convite para incluir as categorias sugeridas. */
+function avisoSugeridas() {
+  return `<div class="aviso-sugeridas"><span><b>Categorias sugeridas</b>Sua conta ainda usa as categorias antigas. Inclua Casa, Moto, Mercado, Boletos, Diversão e Reserva de emergência (com as regras). Nada é apagado: depois você exclui as antigas que não quiser.</span>
+    <button class="botao" data-acao="usar-sugeridas">Incluir categorias sugeridas</button></div>`;
 }
 
 // ---------- Open Finance (bancos e boletos) ----------
@@ -473,10 +486,9 @@ export function desenharGraficos(raiz, estado) {
   const ro = raiz.querySelector('[data-grafico="rosca"]');
   const sparks = raiz.querySelectorAll('[data-spark]');
   if (!ev && !ro && !sparks.length) return;
-  // meses com histórico (mínimo 6, máximo 12; no celular, 6)
-  const [a0, m0] = store.primeiroMes().split('-').map(Number), [a1, m1] = estado.mes.split('-').map(Number);
-  const comDados = (a1 - a0) * 12 + (m1 - m0) + 1;
-  const serie = store.serieMeses(estado.mes, innerWidth < 600 ? 6 : Math.min(12, Math.max(6, comDados)));
+  // até 12 meses (6 no celular), sem os meses vazios do começo
+  let serie = store.serieMeses(estado.mes, innerWidth < 600 ? 6 : 12);
+  while (serie.length > 2 && !serie[0].entradas && !serie[0].saidas) serie = serie.slice(1);
   if (ev) graficos.evolucao(ev, serie, estado.mes);
   if (ro) {
     const r = store.resumo(estado.mes);

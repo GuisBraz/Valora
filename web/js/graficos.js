@@ -19,7 +19,7 @@ function escala(min, max, marcas = 4) {
  */
 export function evolucao(el, serie, mesSelecionado) {
   const W = Math.max(280, el.clientWidth), H = W < 480 ? 220 : W < 700 ? 260 : 300;
-  const m = { t: 12, r: 8, b: 26, l: W < 480 ? 46 : 58 };
+  const m = { t: 12, r: 8, b: 26, l: 62 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const vals = serie.flatMap(s => [s.entradas, s.saidas, s.saldo]);
   const [lo, hi, passo] = escala(Math.min(0, ...vals), Math.max(0, ...vals));

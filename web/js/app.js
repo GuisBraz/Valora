@@ -1,7 +1,7 @@
 // Casca do app (menu lateral retrátil, topo, navegação), formulários e ações. O login fica em main.js.
 import * as store from './store.js';
 import * as paginas from './paginas.js';
-import { brl, esc, nomeMes, dataCurta, aoTrocarTema } from './util.js';
+import { brl, esc, nomeMes, dataCurta, aoTrocarTema, trocarTema, modoEscuro } from './util.js';
 import { esconderDica } from './graficos.js';
 
 const { NAO_CONTAR } = store;
@@ -12,12 +12,12 @@ const folha = $('#folha');
 const folhaCorpo = folha.querySelector('.folha-corpo');
 
 const PAGINAS = {
-  inicio: { titulo: 'Início', render: paginas.inicio },
-  movimentos: { titulo: 'Entradas e saídas', render: paginas.movimentos },
-  custos: { titulo: 'Custos por categoria', render: paginas.custos },
-  bancos: { titulo: 'Open Finance', render: paginas.bancos },
-  relatorios: { titulo: 'Relatórios', render: paginas.relatorios, semMes: true },
-  config: { titulo: 'Configurações', render: paginas.config, semMes: true },
+  inicio: { titulo: 'Visão <em>geral</em>', render: paginas.inicio },
+  movimentos: { titulo: 'Entradas e <em>saídas</em>', render: paginas.movimentos },
+  custos: { titulo: 'Custos por <em>categoria</em>', render: paginas.custos },
+  bancos: { titulo: 'Open <em>Finance</em>', render: paginas.bancos },
+  relatorios: { titulo: '<em>Relatórios</em>', render: paginas.relatorios, semMes: true },
+  config: { titulo: '<em>Configurações</em>', render: paginas.config, semMes: true },
 };
 
 const estado = {
@@ -48,7 +48,8 @@ function render() {
   document.querySelectorAll('[data-pagina]').forEach(b => {
     if (b.closest('.menu, .abas')) b.classList.toggle('ativa', b.dataset.pagina === estado.pagina);
   });
-  $('#titulo-pagina').textContent = pg.titulo;
+  $('#titulo-pagina').innerHTML = pg.titulo;
+  document.title = `${pg.titulo.replace(/<[^>]+>/g, '')} · Valora`;
   const nome = store.dados().config.nome;
   $('#topo-ola').textContent = nome ? `Olá, ${nome}!` : 'Olá!';
   $('#rotulo-mes').textContent = nomeMes(estado.mes);
@@ -74,7 +75,10 @@ addEventListener('resize', () => {
   clearTimeout(tReDesenho);
   tReDesenho = setTimeout(() => { if (document.body.dataset.modo === 'app') paginas.desenharGraficos(conteudo, estado); }, 150);
 });
-aoTrocarTema(() => { if (document.body.dataset.modo === 'app') render(); });
+aoTrocarTema(() => {
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', modoEscuro() ? '#0b1328' : '#14254a');
+  if (document.body.dataset.modo === 'app') render();
+});
 
 // ---------- folha (formulários) ----------
 function abrirFolha(html, aoMontar) {
@@ -307,6 +311,7 @@ const acoes = {
     try { localStorage.setItem('valora:lateral', fechada ? 'fechada' : 'aberta'); } catch { /* ok */ }
     setTimeout(() => paginas.desenharGraficos(conteudo, estado), 220);
   },
+  'trocar-tema': () => trocarTema(),
   'abrir-menu': () => document.body.classList.add('menu-aberto'),
   'fechar-menu': () => document.body.classList.remove('menu-aberto'),
   'fechar-folha': fecharFolha,

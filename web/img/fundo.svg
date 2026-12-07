@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1000" viewBox="0 0 1400 1000" fill="none" stroke="#6f80a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".09">
+  <!-- desenhos a traço fino com tema de finanças (fundo da página) -->
+  <g font-family="Caveat, 'Segoe Print', cursive" font-size="34" fill="#6f80a3" stroke="none">
+    <text x="1020" y="70">saldo = entradas − saídas</text>
+    <text x="80" y="930">J = C · i · t</text>
+    <text x="1080" y="960">M = C (1 + i)ⁿ</text>
+    <text x="560" y="64">R$</text>
+    <text x="40" y="420">%</text>
+  </g>
+  <!-- gráfico de barras com tendência -->
+  <g transform="translate(1110 160)">
+    <path d="M0 160h200M0 160V0"/>
+    <path d="M25 160v-50M65 160v-80M105 160v-60M145 160v-110M185 160v-130"/>
+    <path d="M15 120l40-30 40 15 40-55 50-30" stroke-dasharray="6 7"/>
+    <path d="M175 10l12-6-3 13"/>
+  </g>
+  <!-- pilha de moedas -->
+  <g transform="translate(120 560)">
+    <ellipse cx="60" cy="20" rx="60" ry="16"/>
+    <path d="M0 20v22c0 9 27 16 60 16s60-7 60-16V20"/>
+    <path d="M0 42v22c0 9 27 16 60 16s60-7 60-16V42"/>
+    <path d="M0 64v22c0 9 27 16 60 16s60-7 60-16V64"/>
+    <text x="45" y="28" font-size="20" fill="#6f80a3" stroke="none" font-family="Caveat, cursive">R$</text>
+  </g>
+  <!-- calculadora -->
+  <g transform="translate(1230 560)">
+    <rect width="110" height="150" rx="12"/>
+    <rect x="14" y="14" width="82" height="32" rx="4"/>
+    <path d="M20 66h14M48 66h14M76 66h14M20 92h14M48 92h14M76 92h14M20 118h14M48 118h14M76 118h14"/>
+  </g>
+  <!-- pizza -->
+  <g transform="translate(640 860)">
+    <circle r="56"/>
+    <path d="M0 0V-56M0 0l48 29M0 0l-40 39"/>
+  </g>
+  <!-- seta subindo -->
+  <path d="M320 120c60-10 90-60 150-50s70 40 120 20" stroke-dasharray="5 8"/>
+  <path d="M580 78l12 13-17 4"/>
+  <!-- cofrinho -->
+  <g transform="translate(880 760)">
+    <path d="M10 60c0-35 35-55 75-55 45 0 75 25 75 55 0 18-10 30-22 38v22h-22v-14c-10 3-22 4-34 3v11H60v-17c-30-10-50-25-50-43z"/>
+    <path d="M150 50h16M70 10c0-12 15-14 22-4M60 40h2"/>
+  </g>
+</svg>
