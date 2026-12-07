@@ -124,7 +124,8 @@ function formTransacao(t) {
       <label class="campo"><span>Conta</span><input name="conta" value="${esc(t.conta || 'Dinheiro')}"></label>
     </div>`}
     <label class="campo"><span>Categoria</span><select name="categoria">${opcoesCategorias(tipo, t.categoria ?? '')}</select></label>
-    ${doBanco ? `<label class="check"><input type="checkbox" name="criarRegra"><span>Criar regra: sempre que a descrição tiver <input name="textoRegra" class="texto-regra" value="${esc(sugerirTexto(t.descricao))}"> usar esta categoria</span></label>` : ''}
+    ${doBanco ? `<label class="check"><input type="checkbox" name="criarRegra"><span>Criar regra: sempre que a descrição tiver <input name="textoRegra" class="texto-regra" value="${esc(sugerirTexto(t.descricao))}"> usar esta categoria</span></label>
+    <label class="check"><input type="checkbox" name="regraConta"><span>…só quando vier de ${esc(t.conta)}</span></label>` : ''}
     <div class="botoes">
       <button class="botao" data-acao="salvar-transacao" style="flex:1">Salvar</button>
       ${!nova && !doBanco ? '<button class="botao perigo" data-acao="excluir-transacao">Excluir</button>' : ''}
@@ -162,7 +163,7 @@ function salvarTransacaoDaFolha() {
   if (t.origem === 'banco') {
     store.salvarTransacao({ id: t.id, categoria: f.categoria, categoriaManual: true });
     if (f.criarRegra && f.textoRegra.trim()) {
-      store.adicionarRegra({ texto: f.textoRegra, tipo: t.tipo, categoria: f.categoria });
+      store.adicionarRegra({ texto: f.textoRegra, tipo: t.tipo, categoria: f.categoria, conta: f.regraConta ? t.conta : '' });
       aviso('Regra criada e aplicada aos lançamentos sem categoria');
     }
   } else {
@@ -228,7 +229,7 @@ function salvarBoletoDaFolha() {
 
 function formCategoria(tipo, nome) {
   const c = store.dados().categorias[tipo].find(x => x.nome === nome) || { nome: '', cor: store.proximaCor(tipo), orcamento: 0 };
-  const salario = Number(store.dados().config.salarioPrevisto) || 0;
+  const salario = store.salarioEsperado();
   const campoValorCat = tipo !== 'saida' ? ''
     : c.reserva
       ? `<label class="campo"><span>Ideal: % do salário</span><input name="percentualSalario" type="number" min="0" max="100" step="1" inputmode="numeric" value="${c.percentualSalario ?? 10}"></label>`
@@ -248,7 +249,7 @@ function formCategoria(tipo, nome) {
     const p = corpo.querySelector('[name=percentualSalario]');
     const previa = corpo.querySelector('#previa-reserva');
     if (!p || !previa) return;
-    const atualizar = () => { previa.innerHTML = `<b>${brl(salario * (Number(p.value) || 0) / 100)} por mês</b>${salario ? `${Number(p.value) || 0}% de ${brl(salario)}` : 'Informe o salário previsto em Configurações'}`; };
+    const atualizar = () => { previa.innerHTML = `<b>${brl(salario * (Number(p.value) || 0) / 100)} por mês</b>${salario ? `${Number(p.value) || 0}% de ${brl(salario)}` : 'Informe o salário em Configurações'}`; };
     p.addEventListener('input', atualizar); atualizar();
   });
 }
@@ -260,6 +261,7 @@ function formRegra() {
     <label class="campo"><span>Se a descrição contém</span><input name="texto" placeholder="Ex.: UBER"></label>
     <label class="campo"><span>Vale para</span><select name="tipo"><option value="saida">Saídas</option><option value="entrada">Entradas</option><option value="ambos">As duas</option></select></label>
     <label class="campo"><span>Categoria</span><select name="categoria">${opts('saida')}</select></label>
+    <label class="campo"><span>Só do banco (opcional)</span><select name="conta">${opcoesBancos('')}</select></label>
     <button class="botao largo" data-acao="salvar-regra">Salvar regra</button>`, corpo => {
     corpo.querySelector('[name=tipo]').addEventListener('change', e => {
       corpo.querySelector('[name=categoria]').innerHTML = opts(e.target.value === 'entrada' ? 'entrada' : 'saida');
@@ -267,13 +269,89 @@ function formRegra() {
   });
 }
 
+/** Bancos que o Valora conhece: os conectados e os que aparecem nos lançamentos. */
+function opcoesBancos(sel) {
+  const nomes = [...new Set([...store.conexoes().map(c => c.nome), ...store.contasDisponiveis().filter(c => c !== 'Boleto')])];
+  if (sel && !nomes.includes(sel)) nomes.push(sel);
+  return `<option value="">Qualquer banco</option>` + nomes.map(n => `<option ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+
 function formConfig() {
   const c = store.dados().config;
   abrirFolha(`<h3>Meus dados</h3>
     <label class="campo"><span>Como quer ser chamado</span><input name="nome" value="${esc(c.nome || '')}" placeholder="Seu nome" maxlength="40"></label>
-    <label class="campo"><span>Salário previsto por mês (R$)</span><input name="salarioPrevisto" inputmode="decimal" value="${campoValor(c.salarioPrevisto)}"></label>
-    <p class="nota">O salário entra como “a receber” até cair na conta e é a base da reserva de emergência ideal.</p>
     <button class="botao largo" data-acao="salvar-config">Salvar</button>`);
+}
+
+function formTitular() {
+  abrirFolha(`<h3>Transferências entre minhas contas</h3>
+    <p class="nota">Dinheiro que só muda de um banco seu para outro não é entrada nem gasto. Com seu nome completo, o Valora marca como “Não contar” todo lançamento que citar você (ex.: “Transferência recebida | Seu Nome”). Além disso, ele casa sozinho a saída de um banco com a entrada do mesmo valor em outro banco seu em até 2 dias.</p>
+    <label class="campo"><span>Seu nome completo (como aparece no extrato)</span><input name="titular" value="${esc(store.dados().config.titular || '')}" placeholder="Nome Sobrenome" maxlength="80" autocomplete="name"></label>
+    <p class="nota">Fica só nos seus dados cifrados.</p>
+    <button class="botao largo" data-acao="salvar-titular">Salvar</button>`);
+}
+
+function formSalario() {
+  const s = store.salarioCfg();
+  abrirFolha(`<h3>Salário</h3>
+    <p class="nota">O que cair com o texto abaixo, no banco escolhido, vira Salário sozinho. Ao tocar num lançamento de salário você vê o que devia cair, o que caiu, e se veio a mais ou faltando.</p>
+    <label class="campo campo-valor"><span>Salário (contrato, R$)</span><input name="valor" inputmode="decimal" value="${campoValor(s.valor)}" placeholder="0,00"></label>
+    <div class="lado">
+      <label class="campo"><span>Adiantamento (R$)</span><input name="adiantamento" inputmode="decimal" value="${campoValor(s.adiantamento)}" placeholder="0,00"></label>
+      <label class="campo"><span>Cai por volta do dia</span><input name="diaAdiantamento" type="number" min="1" max="31" inputmode="numeric" value="${s.diaAdiantamento}"></label>
+    </div>
+    <div class="lado">
+      <label class="campo"><span>Líquido do pagamento (R$)</span><input name="liquido" inputmode="decimal" value="${campoValor(s.liquido)}" placeholder="0,00"></label>
+      <label class="campo"><span>Cai por volta do dia</span><input name="diaPagamento" type="number" min="1" max="31" inputmode="numeric" value="${s.diaPagamento}"></label>
+    </div>
+    <div class="lado">
+      <label class="campo"><span>Texto no extrato</span><input name="texto" value="${esc(s.texto)}" placeholder="Ex.: NOME DA EMPRESA"></label>
+      <label class="campo"><span>Banco</span><select name="conta">${opcoesBancos(s.conta)}</select></label>
+    </div>
+    <div class="info-banco" id="previa-salario"></div>
+    <button class="botao largo" data-acao="salvar-salario">Salvar</button>`, corpo => {
+    const previa = corpo.querySelector('#previa-salario');
+    const atualizar = () => {
+      const f = lerForm(corpo);
+      const a = numero(f.adiantamento) || 0, l = numero(f.liquido) || 0, v = numero(f.valor) || 0;
+      previa.innerHTML = a + l
+        ? `<b>${brl(a + l)} por mês na conta</b>${a ? `${brl(a)} de adiantamento + ` : ''}${brl(l)} no pagamento${v > a + l ? ` · ${brl(v - a - l)} de descontos sobre o contrato` : ''}`
+        : v ? `<b>${brl(v)} por mês</b>Sem adiantamento informado` : 'Informe os valores';
+    };
+    corpo.addEventListener('input', atualizar); atualizar();
+  });
+}
+
+/** Detalhe do salário do mês: o que devia cair x o que caiu. */
+function verSalario(mes, t) {
+  const r = store.salarioDoMes(mes);
+  const sit = {
+    certo: ['pos', 'Certo'], extra: ['pos', 'Veio a mais'], faltando: ['neg', 'Veio faltando'],
+    'a-receber': ['', 'A receber'], 'nao-caiu': ['neg', 'Não caiu'], sem: ['', '—'],
+  };
+  const linha = (rot, p) => p.situacao === 'sem' ? '' : `<div class="sal-linha">
+      <span><b>${rot}</b><small>esperado ${brl(p.esperado)}${p.dia ? ` · por volta do dia ${p.dia}` : ''}</small></span>
+      <span class="sal-valor"><b>${p.recebido ? brl(p.recebido) : '—'}</b><small class="${sit[p.situacao][0]}">${sit[p.situacao][1]}${p.recebido && p.diferenca ? ` ${p.diferenca > 0 ? '+' : '−'} ${brl(Math.abs(p.diferenca))}` : ''}</small></span>
+    </div>`;
+  const semCfg = !r.esperado;
+  abrirFolha(`<h3>Salário · ${esc(nomeMes(mes))}</h3>
+    ${semCfg ? `<p class="nota">Informe em Configurações o adiantamento e o líquido para comparar o que devia cair com o que caiu.</p>` : `
+    <div class="sal-resumo">
+      <div><span>Devia cair</span><b>${brl(r.esperado)}</b></div>
+      <div><span>Caiu</span><b>${brl(r.recebido)}</b></div>
+      <div><span>${r.diferenca > 0 ? 'Extra' : r.diferenca < 0 ? 'Faltando' : 'Diferença'}</span><b class="${r.diferenca > 0 ? 'pos' : r.diferenca < 0 ? 'neg' : ''}">${r.diferenca ? brl(Math.abs(r.diferenca)) : brl(0)}</b></div>
+    </div>
+    ${linha('Adiantamento', r.adiantamento)}
+    ${linha('Pagamento (líquido)', r.pagamento)}
+    ${r.descontos > 0 ? `<p class="nota">Salário de contrato ${brl(r.cfg.valor)}: ${brl(r.descontos)} ficam em descontos (INSS, IR, benefícios…).</p>` : ''}
+    ${r.diferenca < 0 && r.pagamento.situacao === 'a-receber' ? `<p class="nota">O pagamento ainda não caiu neste mês.</p>` : ''}`}
+    ${r.itens.length ? `<h4 class="sal-titulo">Lançamentos de salário no mês</h4><div class="lista">${r.itens.map(i => `<button class="item" data-acao="editar-lancamento" data-id="${esc(i.id)}">
+      <span class="item-meio"><span class="item-desc">${esc(i.descricao)}</span><span class="item-sub">${i.parte === 'adiantamento' ? 'adiantamento' : 'pagamento'} · ${esc(i.conta)} · ${dataCurta(i.data)}</span></span>
+      <span class="item-valor pos">+ ${brl(i.valor)}</span></button>`).join('')}</div>` : ''}
+    <div class="botoes">
+      <button class="botao sec" data-acao="editar-salario" style="flex:1">Ajustar valores</button>
+      ${t ? `<button class="botao sec" data-acao="editar-lancamento" data-id="${esc(t.id)}">Mudar categoria</button>` : ''}
+    </div>`);
 }
 
 function formTrocarSenha() {
@@ -329,14 +407,14 @@ async function buscarConexao(id, { silencioso = false } = {}) {
     const r = store.importarTransacoes(openfinance.converter(resp, c.nome));
     store.salvarConexao({
       id, banco: resp.conexao.banco, status: resp.conexao.status, atualizadoNoBanco: resp.conexao.atualizadoEm,
-      ultimaBusca: new Date().toISOString(), ultimoErro: null, ultimasNovas: r.novas,
+      ultimaBusca: new Date().toISOString(), ultimaTentativa: new Date().toISOString(), ultimoErro: null, ultimasNovas: r.novas,
       contas: (resp.contas || []).map(k => ({ nome: openfinance.nomeDaConta(k, c.nome, resp.contas), saldo: typeof k.saldo === 'number' ? k.saldo : null })),
     });
     if (!silencioso || r.novas) aviso(`${c.nome}: ${r.novas ? `${r.novas} ${r.novas === 1 ? 'lançamento novo' : 'lançamentos novos'}` : 'nada novo'}${r.vinculadas ? ` · ${r.vinculadas} boleto(s) pago(s)` : ''}`);
     return r;
   } catch (e) {
     if (!sessao.aberta) return null;
-    store.salvarConexao({ id, ultimoErro: e.message });
+    store.salvarConexao({ id, ultimoErro: e.message, ultimaTentativa: new Date().toISOString() });
     if (!silencioso) aviso(`${c.nome}: ${e.message}`);
     return null;
   } finally {
@@ -345,10 +423,34 @@ async function buscarConexao(id, { silencioso = false } = {}) {
   }
 }
 
-/** Ao abrir o app: busca em segundo plano as conexões com mais de 6 horas sem busca. */
+/**
+ * Busca automática às 8h e às 15h. Os dados são cifrados no aparelho, então quem busca é o site:
+ * se estiver aberto no horário busca na hora; se abrir depois, busca o horário que perdeu.
+ */
+const HORARIOS_BUSCA = [8, 15];
+function ultimoHorario(agora = new Date()) {
+  for (let atras = 0; atras < 2; atras++) {
+    const dia = new Date(agora); dia.setDate(dia.getDate() - atras);
+    for (const h of [...HORARIOS_BUSCA].reverse()) {
+      const x = new Date(dia); x.setHours(h, 0, 0, 0);
+      if (x <= agora) return x;
+    }
+  }
+  return null;
+}
 async function buscarAoAbrir() {
-  const velhas = store.conexoes().filter(c => !c.ultimaBusca || Date.now() - new Date(c.ultimaBusca) > 6 * 3600e3);
-  for (const c of velhas) await buscarConexao(c.id, { silencioso: true });
+  const marco = ultimoHorario();
+  const tentouAgora = c => c.ultimaTentativa && Date.now() - new Date(c.ultimaTentativa) < 30 * 60e3; // erro: espera 30 min
+  const atrasadas = store.conexoes().filter(c => (!c.ultimaBusca || (marco && new Date(c.ultimaBusca) < marco)) && !tentouAgora(c));
+  for (const c of atrasadas) await buscarConexao(c.id, { silencioso: true });
+}
+let relogioBusca = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && sessao?.aberta && document.body.dataset.modo === 'app') buscarAoAbrir();
+});
+function ligarBuscaAutomatica(s) {
+  clearInterval(relogioBusca);
+  relogioBusca = setInterval(() => { if (sessao === s && s.aberta) buscarAoAbrir(); else clearInterval(relogioBusca); }, 60_000);
 }
 
 /** Explica a conta do "Ainda posso gastar". */
@@ -395,7 +497,10 @@ const acoes = {
     store.removerConexao(formConexao.atual.id); fecharFolha();
   },
   'buscar-conexao': el => buscarConexao(el.dataset.id),
-  'buscar-todos': async () => { for (const c of store.conexoes()) await buscarConexao(c.id); },
+  'buscar-todos': async () => {
+    if (!store.conexoes().length) return irPara('bancos');
+    for (const c of store.conexoes()) await buscarConexao(c.id);
+  },
   'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); },
   'filtrar': el => {
     const cat = el.dataset.cat;
@@ -412,7 +517,29 @@ const acoes = {
     const id = el.dataset.id;
     if (id.startsWith('boleto:')) return abrirBoleto(id.slice(7));
     const t = store.dados().transacoes.find(x => x.id === id);
+    if (!t) return;
+    if (t.tipo === 'entrada' && t.categoria === 'Salário') return verSalario(t.data.slice(0, 7), t);
+    formTransacao({ ...t });
+  },
+  'editar-lancamento': el => {
+    const t = store.dados().transacoes.find(x => x.id === el.dataset.id);
     if (t) formTransacao({ ...t });
+  },
+  'ver-salario': () => verSalario(estado.mes),
+  'editar-salario': formSalario,
+  'salvar-salario': () => {
+    const f = lerForm(folhaCorpo);
+    const dia = v => Math.min(31, Math.max(1, Number(v) || 1));
+    const n = store.salvarSalario({
+      valor: numero(f.valor) || 0, adiantamento: numero(f.adiantamento) || 0, liquido: numero(f.liquido) || 0,
+      diaAdiantamento: dia(f.diaAdiantamento), diaPagamento: dia(f.diaPagamento), texto: f.texto.trim().slice(0, 60), conta: f.conta,
+    });
+    fecharFolha(); aviso(n ? `Salário salvo · ${n} lançamentos reclassificados` : 'Salário salvo');
+  },
+  'editar-titular': formTitular,
+  'salvar-titular': () => {
+    const n = store.salvarTitular(lerForm(folhaCorpo).titular);
+    fecharFolha(); aviso(n ? `${n} lançamentos marcados como transferência entre suas contas` : 'Salvo');
   },
   'salvar-transacao': salvarTransacaoDaFolha,
   'excluir-transacao': () => { if (confirm('Excluir este lançamento?')) { store.removerTransacao(formTransacao.atual.id); fecharFolha(); } },
@@ -441,7 +568,7 @@ const acoes = {
   'salvar-regra': () => {
     const f = lerForm(folhaCorpo);
     if (!f.texto.trim()) return aviso('Informe o texto');
-    store.adicionarRegra(f); fecharFolha(); aviso('Regra criada');
+    store.adicionarRegra(f); fecharFolha(); aviso(f.conta ? `Regra criada (só ${f.conta})` : 'Regra criada');
   },
   'remover-regra': el => store.removerRegra(el.dataset.id),
   'reaplicar-regras': () => {
@@ -451,7 +578,7 @@ const acoes = {
   'editar-config': formConfig,
   'salvar-config': () => {
     const f = lerForm(folhaCorpo);
-    store.salvarConfig({ nome: f.nome.trim().slice(0, 40), salarioPrevisto: numero(f.salarioPrevisto) || 0 });
+    store.salvarConfig({ nome: f.nome.trim().slice(0, 40) });
     fecharFolha();
   },
   'trocar-senha': formTrocarSenha,
@@ -561,6 +688,6 @@ export function mostrarApp(s, { sair }) {
   estado.buscando.clear();
   fecharFolha();
   render();
-  setTimeout(() => { if (sessao === s && s.aberta) buscarAoAbrir(); }, 1500);
+  setTimeout(() => { if (sessao === s && s.aberta) { buscarAoAbrir(); ligarBuscaAutomatica(s); } }, 1500);
 }
 export { fecharFolha };

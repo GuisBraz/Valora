@@ -5,14 +5,14 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.2.1';
+const VERSAO = '2.3';
 
 // ---------- peças reutilizadas ----------
 function itemTransacao(t) {
   const cor = corTema(store.corDaCategoria(t.categoria, t.tipo));
   const sinal = t.tipo === 'saida' ? '− ' : '+ ';
   const tag = !t.categoria ? '<span class="tag classificar">a classificar</span>'
-    : t.categoria === NAO_CONTAR ? '<span class="tag">não conta</span>'
+    : t.categoria === NAO_CONTAR ? `<span class="tag">${t.transferencia ? 'entre suas contas' : 'não conta'}</span>`
     : t.virtual ? '<span class="tag">boleto</span>' : '';
   return `<button class="item ${t.categoria === NAO_CONTAR ? 'riscado' : ''}" data-acao="editar-transacao" data-id="${esc(t.id)}">
     <span class="item-icone" style="background:${cor}">${esc(iniciais(nomeCat(t.categoria)))}</span>
@@ -122,6 +122,7 @@ export function inicio(estado) {
   return `
   ${avisoExemplo()}
   ${temReserva ? '' : avisoSugeridas()}
+  ${faixaBancos(estado)}
   <div class="kpis">
     <section class="kpi destaque">
       <div class="kpi-rotulo">Ainda posso gastar</div>
@@ -201,15 +202,14 @@ function fatiasRosca(r) {
 export function movimentos(estado) {
   const r = store.resumo(estado.mes);
   const f = estado.mov;
-  const tipos = f.tipo === 'todos' ? ['entrada', 'saida'] : [f.tipo];
-  const todos = tipos.flatMap(t => store.lancamentos(estado.mes, t)).sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
+  const todos = movimentosDoMes(estado);
   const ref = Math.max(r.entradas, r.saidas + r.aPagar, 1);
 
   const cats = f.tipo === 'entrada' ? r.categoriasEntrada : f.tipo === 'saida' ? r.categoriasSaida : [];
   const ignorados = todos.filter(t => t.categoria === NAO_CONTAR).length;
   const chips = f.tipo === 'todos' ? '' : `<div class="chips">
     <button class="chip ${f.cat == null ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="__todas">Todas</button>
-    ${cats.filter(c => c.gasto).map(c => `<button class="chip ${f.cat === c.nome ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="${esc(c.nome)}"><i style="background:${c.nome ? corTema(c.cor) : 'var(--amarelo)'}"></i>${esc(nomeCat(c.nome))} <b>${brl(c.gasto)}</b></button>`).join('')}
+    ${cats.map(c => ({ ...c, tot: todos.filter(t => t.categoria === c.nome).reduce((s, t) => s + t.valor, 0) })).filter(c => c.tot).map(c => `<button class="chip ${f.cat === c.nome ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="${esc(c.nome)}"><i style="background:${c.nome ? corTema(c.cor) : 'var(--amarelo)'}"></i>${esc(nomeCat(c.nome))} <b>${brl(c.tot)}</b></button>`).join('')}
     ${ignorados ? `<button class="chip ${f.cat === NAO_CONTAR ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="${esc(NAO_CONTAR)}">Não contam ${ignorados}</button>` : ''}
   </div>`;
 
@@ -251,21 +251,44 @@ export function movimentos(estado) {
   </div>`;
 }
 
+export const MESES_MOV = 3;
+/** Lista em blocos por mês (o escolhido e os 2 anteriores), cada mês com seu cabeçalho e totais. */
 export function listaMovimentos(todos, f) {
   const busca = store.normalizar(f.busca);
   let lista = f.cat == null ? todos : todos.filter(t => t.categoria === f.cat);
   if (busca) lista = lista.filter(t => store.normalizar(t.descricao).includes(busca) || store.normalizar(t.categoria).includes(busca));
-  if (!lista.length) return '<div class="vazio">Nenhum lançamento encontrado neste mês.</div>';
-  const porDia = new Map();
-  lista.forEach(t => { if (!porDia.has(t.data)) porDia.set(t.data, []); porDia.get(t.data).push(t); });
-  return [...porDia].map(([dia, itens]) => {
-    const saldoDia = itens.reduce((s, t) => s + (t.categoria === NAO_CONTAR ? 0 : t.tipo === 'entrada' ? t.valor : -t.valor), 0);
-    return `<div class="dia"><span>${diaLongo(dia)}</span><span class="${saldoDia < 0 ? '' : 'pos'}">${saldoDia < 0 ? '− ' : '+ '}${brl(Math.abs(saldoDia))}</span></div>
-    <div class="lista">${itens.map(itemTransacao).join('')}</div>`;
+  const meses = [...new Set(todos.map(t => t._mes))];
+  if (!lista.length) return '<div class="vazio">Nenhum lançamento encontrado nestes meses.</div>';
+  const conta = t => t.categoria !== NAO_CONTAR;
+  return meses.map(mes => {
+    const doMes = lista.filter(t => t._mes === mes);
+    const ent = doMes.filter(t => conta(t) && t.tipo === 'entrada').reduce((s, t) => s + t.valor, 0);
+    const sai = doMes.filter(t => conta(t) && t.tipo === 'saida').reduce((s, t) => s + t.valor, 0);
+    const porDia = new Map();
+    doMes.forEach(t => { if (!porDia.has(t.data)) porDia.set(t.data, []); porDia.get(t.data).push(t); });
+    return `<section class="bloco-mes">
+      <header class="mes-cab">
+        <h3>${esc(nomeMes(mes))}</h3>
+        <div class="mes-totais">
+          <span>Entradas <b class="pos">${brl(ent)}</b></span>
+          <span>Saídas <b>${brl(sai)}</b></span>
+          <span>Saldo <b class="${ent - sai < 0 ? 'neg' : 'pos'}">${brl(ent - sai)}</b></span>
+        </div>
+      </header>
+      ${doMes.length ? [...porDia].map(([dia, itens]) => {
+        const saldoDia = itens.reduce((s, t) => s + (!conta(t) ? 0 : t.tipo === 'entrada' ? t.valor : -t.valor), 0);
+        return `<div class="dia"><span>${diaLongo(dia)}</span><span class="${saldoDia < 0 ? '' : 'pos'}">${saldoDia < 0 ? '− ' : '+ '}${brl(Math.abs(saldoDia))}</span></div>
+        <div class="lista">${itens.map(itemTransacao).join('')}</div>`;
+      }).join('') : '<div class="vazio">Nada neste mês com esse filtro.</div>'}
+    </section>`;
   }).join('');
 }
-export const movimentosDoMes = estado => (estado.mov.tipo === 'todos' ? ['entrada', 'saida'] : [estado.mov.tipo])
-  .flatMap(t => store.lancamentos(estado.mes, t)).sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
+export const movimentosDoMes = estado => {
+  const tipos = estado.mov.tipo === 'todos' ? ['entrada', 'saida'] : [estado.mov.tipo];
+  return Array.from({ length: MESES_MOV }, (_, i) => store.somarMes(estado.mes, -i)).flatMap(mes =>
+    tipos.flatMap(t => store.lancamentos(mes, t)).map(t => ({ ...t, _mes: mes }))
+      .sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor));
+};
 
 // ---------- Custos por categoria ----------
 export function custos(estado) {
@@ -383,6 +406,38 @@ export function bancos(estado) {
   </section>`;
 }
 
+const hora = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const diaEHora = iso => {
+  const x = new Date(iso), hoje = new Date();
+  const ontem = new Date(); ontem.setDate(hoje.getDate() - 1);
+  const dia = x.toDateString() === hoje.toDateString() ? 'hoje' : x.toDateString() === ontem.toDateString() ? 'ontem' : dataCurta(x.toISOString().slice(0, 10));
+  return `${dia} às ${hora(iso)}`;
+};
+
+/** Início: quando os bancos foram lidos, botão de atualizar e o salário do mês. */
+function faixaBancos(estado) {
+  const cx = store.conexoes();
+  const sal = store.salarioDoMes(estado.mes);
+  const temSalario = sal.esperado > 0 || sal.itens.length;
+  if (!cx.length && !temSalario) return '';
+  const buscando = cx.some(c => estado.buscando.has(c.id));
+  const ultima = cx.map(c => c.ultimaBusca).filter(Boolean).sort().at(0); // a mais antiga entre os bancos
+  const erros = cx.filter(c => c.ultimoErro).length;
+  const agora = new Date().getHours();
+  const proxima = agora < 8 ? '8h' : agora < 15 ? '15h' : 'amanhã às 8h';
+  const salTxt = !temSalario ? '' : !sal.esperado ? `${brl(sal.recebido)} recebido`
+    : `${brl(sal.recebido)} de ${brl(sal.esperado)}${sal.diferenca > 0 ? ` · <span class="pos">+${brl(sal.diferenca)} extra</span>` : ''}`;
+  return `<div class="faixa-bancos">
+    ${cx.length ? `<div class="fb-bancos">
+      <span class="fb-ic ${erros ? 'erro' : ''}" aria-hidden="true">${buscando ? '↻' : erros ? '!' : '✓'}</span>
+      <span><b>${buscando ? 'Buscando nos bancos…' : ultima ? `Bancos lidos ${diaEHora(ultima)}` : 'Bancos ainda não lidos'}</b>
+        <small>${erros ? `${erros} com erro · ` : ''}busca sozinho às 8h e 15h · próxima ${proxima}</small></span>
+      <button class="botao sec peq" data-acao="buscar-todos" ${buscando ? 'disabled' : ''}>↻ Atualizar</button>
+    </div>` : ''}
+    ${temSalario ? `<button class="fb-salario" data-acao="ver-salario"><span><b>Salário de ${esc(nomeMes(estado.mes).split(' ')[0].toLowerCase())}</b><small>${salTxt}</small></span><span class="fb-seta">›</span></button>` : ''}
+  </div>`;
+}
+
 const haQuanto = iso => {
   if (!iso) return 'nunca';
   const min = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -486,7 +541,8 @@ export function config(estado, sessao) {
 
   <section class="cartao">
     <h2>Meu mês</h2>
-    <div class="linha-cfg"><span>Salário previsto<small>Conta como “a receber” até cair e é a base da reserva de emergência</small></span><button class="botao sec peq" data-acao="editar-config">${brl(d.config.salarioPrevisto)}</button></div>
+    <div class="linha-cfg"><span>Salário<small>${(() => { const sc = store.salarioCfg(); return sc.adiantamento || sc.liquido ? `${sc.adiantamento ? `adiantamento ${brl(sc.adiantamento)} (dia ${sc.diaAdiantamento}) + ` : ''}líquido ${brl(sc.liquido)} (dia ${sc.diaPagamento})${sc.texto ? ` · “${esc(sc.texto)}”${sc.conta ? ` no ${esc(sc.conta)}` : ''}` : ''}` : 'Conta como “a receber” até cair e é a base da reserva de emergência'; })()}</small></span><button class="botao sec peq" data-acao="editar-salario">${brl(store.salarioEsperado())}</button></div>
+    <div class="linha-cfg"><span>Transferências entre minhas contas<small>${d.config.titular ? 'Lançamentos que citam você e pares entre seus bancos não contam' : 'Informe seu nome para não contar Pix e transferências entre seus bancos'}</small></span><button class="botao sec peq" data-acao="editar-titular">${d.config.titular ? 'Ativo' : 'Configurar'}</button></div>
     <div class="linha-cfg"><span>Categorias de saída e valores estimados<small>Ficam em Custos por categoria</small></span><button class="botao sec peq" data-pagina="custos">Abrir</button></div>
   </section>
 
@@ -499,7 +555,7 @@ export function config(estado, sessao) {
     <h2>Regras de categoria <button class="link" data-acao="nova-regra">+ Nova</button></h2>
     <p class="nota">Sem IA: se a descrição contém o texto, o lançamento vai para a categoria. A primeira regra que bater vale.</p>
     <div class="regras">${d.regras.map(r => `<div class="linha-cfg">
-      <span><b>${esc(r.texto)}</b> → ${esc(r.categoria)}<small>${descTipo[r.tipo]}</small></span>
+      <span><span><b>${esc(r.texto)}</b> → ${esc(r.categoria)}</span><small>${descTipo[r.tipo]}${r.conta ? ` · só ${esc(r.conta)}` : ''}</small></span>
       <button class="botao perigo peq" data-acao="remover-regra" data-id="${esc(r.id)}">Excluir</button>
     </div>`).join('')}</div>
     <div class="botoes"><button class="botao sec" data-acao="reaplicar-regras">Reaplicar regras em tudo</button><button class="botao sec" data-acao="usar-sugeridas">Incluir categorias e regras sugeridas</button></div>

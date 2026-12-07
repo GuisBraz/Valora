@@ -66,7 +66,7 @@ const regrasSugeridas = () => [
 export function padrao() {
   return {
     versao: 2,
-    config: { salarioPrevisto: 0, nome: '' },
+    config: { salarioPrevisto: 0, nome: '', titular: '', salario: salarioPadrao() },
     categorias: {
       entrada: [
         { nome: 'Salário', cor: PALETA[0] },
@@ -117,12 +117,94 @@ const centavos = v => Math.round(v * 100) / 100;
 // ---------- categorias e regras ----------
 export const normalizar = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
 
-export function categorizar(descricao, tipo) {
+/** Conta do lançamento "é do" banco informado? ("Itaú Poupança" e "Cartão Itaú" são do Itaú.) */
+export const ehDoBanco = (conta, banco) => !banco || normalizar(conta).includes(normalizar(banco));
+
+// ---------- salário ----------
+export function salarioPadrao() { return { valor: 0, adiantamento: 0, liquido: 0, texto: '', conta: '', diaAdiantamento: 20, diaPagamento: 5 }; }
+/** Configuração do salário (com o "salário previsto" antigo como valor, se for o caso). */
+export function salarioCfg() {
+  const s = { ...salarioPadrao(), ...(d.config.salario || {}) };
+  if (!s.valor) s.valor = Number(d.config.salarioPrevisto) || 0;
+  return s;
+}
+/** O que deve cair na conta no mês: adiantamento + líquido; sem eles, o salário informado. */
+export function salarioEsperado() {
+  const s = salarioCfg();
+  return centavos((Number(s.adiantamento) || 0) + (Number(s.liquido) || 0)) || Number(s.valor) || 0;
+}
+export function salvarSalario(parcial) {
+  d.config.salario = { ...salarioCfg(), ...parcial };
+  d.config.salarioPrevisto = Number(d.config.salario.valor) || 0;
+  const n = aplicarAutomaticas();
+  salvar();
+  return n;
+}
+const ehSalario = (descricao, tipo, conta) => {
+  const s = d.config.salario;
+  return tipo === 'entrada' && !!s?.texto && normalizar(descricao).includes(normalizar(s.texto)) && ehDoBanco(conta, s.conta);
+};
+const categoriaSalario = () => (d.categorias.entrada.find(c => c.nome === 'Salário') || d.categorias.entrada[0])?.nome || A_CLASSIFICAR;
+
+// ---------- transferências entre as contas do titular ----------
+const PARTICULAS = new Set(['DA', 'DAS', 'DE', 'DO', 'DOS', 'E']);
+/** A descrição cita o titular? (primeiro e último nome, como palavras) */
+function citaTitular(descricao) {
+  const nomes = normalizar(d.config.titular).split(/\s+/).filter(p => p.length > 1 && !PARTICULAS.has(p));
+  if (nomes.length < 2) return false;
+  const palavras = new Set(normalizar(descricao).split(/[^A-Z0-9]+/));
+  return palavras.has(nomes[0]) && palavras.has(nomes[nomes.length - 1]);
+}
+export function salvarTitular(nome) {
+  d.config.titular = (nome || '').trim().slice(0, 80);
+  const n = aplicarAutomaticas();
+  salvar();
+  return n;
+}
+
+export function categorizar(descricao, tipo, conta = '') {
+  if (ehSalario(descricao, tipo, conta)) return categoriaSalario();
+  if (citaTitular(descricao)) return NAO_CONTAR;
   const desc = normalizar(descricao);
   for (const r of d.regras) {
-    if ((r.tipo === 'ambos' || r.tipo === tipo) && r.texto && desc.includes(normalizar(r.texto))) return r.categoria;
+    if ((r.tipo === 'ambos' || r.tipo === tipo) && r.texto && desc.includes(normalizar(r.texto)) && ehDoBanco(conta, r.conta)) return r.categoria;
   }
   return A_CLASSIFICAR;
+}
+
+/** Reaplica salário e titular em tudo que não foi classificado à mão; depois casa as transferências. */
+function aplicarAutomaticas() {
+  let n = 0;
+  for (const t of d.transacoes) {
+    if (t.categoriaManual) continue;
+    const c = ehSalario(t.descricao, t.tipo, t.conta) ? categoriaSalario() : citaTitular(t.descricao) ? NAO_CONTAR : null;
+    if (c && c !== t.categoria) { t.categoria = c; n++; }
+  }
+  return n + casarTransferencias();
+}
+
+const PALAVRAS_TRANSF = /\b(PIX|TRANSF\w*|TED|DOC|PAGAMENTO|PAGTO|PGTO)\b/;
+const somarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const diasEntre = (a, b) => Math.abs(new Date(a) - new Date(b)) / 864e5;
+/**
+ * Casa saída num banco com entrada de mesmo valor em outra conta em até 2 dias (ex.: Itaú → Nubank)
+ * e marca as duas como "Não contar". Só para lançamentos do banco, com cara de transferência e sem categoria à mão.
+ */
+export function casarTransferencias() {
+  const limite = somarDias(hojeISO(), -150);
+  const livres = d.transacoes.filter(t => t.origem === 'banco' && !t.categoriaManual && !t.transferencia && t.data >= limite
+    && t.categoria !== categoriaSalario() && PALAVRAS_TRANSF.test(normalizar(t.descricao)));
+  const entradas = livres.filter(t => t.tipo === 'entrada');
+  const usadas = new Set();
+  let n = 0;
+  for (const s of livres.filter(t => t.tipo === 'saida')) {
+    const e = entradas.find(x => !usadas.has(x.id) && Math.abs(x.valor - s.valor) < 0.005 && x.conta !== s.conta && diasEntre(x.data, s.data) <= 2);
+    if (!e) continue;
+    usadas.add(e.id);
+    for (const t of [s, e]) { t.categoria = NAO_CONTAR; t.transferencia = true; }
+    n += 2;
+  }
+  return n;
 }
 
 export function corDaCategoria(nome, tipo) {
@@ -132,8 +214,8 @@ export function corDaCategoria(nome, tipo) {
   return c?.cor || '#7b8794';
 }
 
-export function adicionarRegra({ texto, tipo, categoria }, reaplicar = true) {
-  d.regras.unshift({ id: novoId('r'), texto: texto.trim(), tipo, categoria });
+export function adicionarRegra({ texto, tipo, categoria, conta = '' }, reaplicar = true) {
+  d.regras.unshift({ id: novoId('r'), texto: texto.trim(), tipo, categoria, ...(conta ? { conta } : {}) });
   if (reaplicar) reaplicarRegras(true, false);
   salvar();
 }
@@ -145,9 +227,10 @@ export function reaplicarRegras(somenteSemCategoria = true, gravar = true) {
   for (const t of d.transacoes) {
     if (somenteSemCategoria && t.categoria) continue;
     if (t.categoriaManual) continue;
-    const c = categorizar(t.descricao, t.tipo);
+    const c = categorizar(t.descricao, t.tipo, t.conta);
     if (c !== t.categoria) { t.categoria = c; n++; }
   }
+  n += casarTransferencias();
   if (gravar) salvar();
   return n;
 }
@@ -239,15 +322,16 @@ export function importarTransacoes(lista) {
       id, origem: 'banco',
       data: n.data, descricao: n.descricao, valor: centavos(Math.abs(n.valor)),
       tipo: n.tipo, conta: n.conta || 'Banco',
-      categoria: categorizar(n.descricao, n.tipo),
+      categoria: categorizar(n.descricao, n.tipo, n.conta),
     };
     d.transacoes.push(t);
     existentes.add(id);
     novas++;
     if (tentarVincularBoleto(t)) vinculadas++;
   }
+  const transferencias = novas ? casarTransferencias() : 0;
   salvar();
-  return { novas, vinculadas };
+  return { novas, vinculadas, transferencias };
 }
 
 /** Se uma saída tem o mesmo valor de um boleto do mês ainda sem vínculo, considera o boleto pago por ela. */
@@ -351,7 +435,7 @@ export function resumo(mes) {
   const aPagar = soma(pendentes, b => b.valor);
 
   const salarioRecebido = soma(entradasLista.filter(t => t.categoria === 'Salário'), t => t.valor);
-  const salarioPrevisto = Number(d.config.salarioPrevisto) || 0;
+  const salarioPrevisto = salarioEsperado();
   const salarioAReceber = Math.max(0, salarioPrevisto - salarioRecebido);
 
   // Reserva de emergência: o ideal é uma % do salário; o "guardado" são as saídas nessa categoria.
@@ -407,6 +491,42 @@ export function resumo(mes) {
     categoriasEntrada: porCat('entrada', entradasLista),
     boletos: bol,
     aClassificar: [...entradasLista, ...saidasLista].filter(t => !t.categoria).length,
+  };
+}
+
+/**
+ * Salário do mês: o que devia cair (adiantamento + líquido) x o que caiu.
+ * Cada entrada de salário é chamada de adiantamento ou pagamento pelo dia mais próximo do configurado.
+ */
+export function salarioDoMes(mes) {
+  const s = salarioCfg();
+  const cat = categoriaSalario();
+  const itens = lancamentos(mes, 'entrada').filter(t => t.categoria === cat).sort((a, b) => a.data.localeCompare(b.data));
+  const distancia = (dia, alvo) => { const x = Math.abs(dia - alvo); return Math.min(x, 31 - x); };
+  const comParte = itens.map(t => {
+    const dia = Number(t.data.slice(8));
+    const parte = s.adiantamento > 0 && distancia(dia, s.diaAdiantamento) < distancia(dia, s.diaPagamento) ? 'adiantamento' : 'pagamento';
+    return { ...t, parte };
+  });
+  const recebidoAdiant = soma(comParte.filter(t => t.parte === 'adiantamento'), t => t.valor);
+  const recebidoPag = soma(comParte.filter(t => t.parte === 'pagamento'), t => t.valor);
+  const esperadoAdiant = Number(s.adiantamento) || 0;
+  const esperadoPag = Number(s.liquido) || (esperadoAdiant ? 0 : Number(s.valor) || 0);
+  const hoje = hojeISO();
+  const passou = dia => mes < hoje.slice(0, 7) || (mes === hoje.slice(0, 7) && Number(hoje.slice(8)) > dia + 2);
+  const parte = (esperado, recebido, dia) => ({
+    esperado, recebido, dia,
+    diferenca: centavos(recebido - esperado),
+    situacao: !esperado && !recebido ? 'sem' : recebido > 0 ? (Math.abs(recebido - esperado) < 0.005 ? 'certo' : recebido > esperado ? 'extra' : 'faltando') : passou(dia) ? 'nao-caiu' : 'a-receber',
+  });
+  const total = centavos(recebidoAdiant + recebidoPag);
+  const esperado = centavos(esperadoAdiant + esperadoPag);
+  return {
+    mes, cfg: s, itens: comParte,
+    adiantamento: parte(esperadoAdiant, recebidoAdiant, Number(s.diaAdiantamento)),
+    pagamento: parte(esperadoPag, recebidoPag, Number(s.diaPagamento)),
+    esperado, recebido: total, diferenca: centavos(total - esperado),
+    descontos: s.valor && esperado ? centavos(s.valor - esperado) : 0,
   };
 }
 
@@ -539,7 +659,7 @@ export function removerExemplo() {
   d.boletos = d.boletos.filter(b => !BOLETOS_EXEMPLO.includes(b.id));
   if (d.config.nome === 'Visitante') {
     d.config.nome = '';
-    if (d.config.salarioPrevisto === 5200) d.config.salarioPrevisto = 0;
+    if (d.config.salarioPrevisto === 5200) { d.config.salarioPrevisto = 0; d.config.salario = salarioPadrao(); }
     d.categorias.saida.forEach(c => { if (ORCAMENTOS_EXEMPLO[c.nome] === c.orcamento) c.orcamento = 0; });
   }
   salvar();
@@ -548,7 +668,7 @@ export function removerExemplo() {
 
 export function carregarExemplo() {
   d = padrao();
-  d.config = { salarioPrevisto: 5200, nome: 'Visitante' };
+  d.config = { ...d.config, salarioPrevisto: 5200, nome: 'Visitante', salario: { ...salarioPadrao(), valor: 5200, liquido: 5200, texto: 'SALARIO EMPRESA', conta: 'Itaú' } };
   d.categorias.saida.forEach(c => { if (ORCAMENTOS_EXEMPLO[c.nome]) c.orcamento = ORCAMENTOS_EXEMPLO[c.nome]; });
 
   const atual = mesAtual();
