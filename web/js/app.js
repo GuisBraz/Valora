@@ -502,6 +502,11 @@ const acoes = {
     if (store.dados().transacoes.length && !confirm('Isso substitui seus dados atuais pelos de exemplo. Continuar?')) return;
     store.carregarExemplo(); estado.mes = store.mesAtual(); estado.rel = null; irPara('inicio'); aviso('Dados de exemplo carregados');
   },
+  'remover-exemplo': () => {
+    if (!confirm('Remover os lançamentos e boletos de exemplo? Seus lançamentos reais, bancos conectados, categorias e regras ficam.')) return;
+    const r = store.removerExemplo(); estado.rel = null; irPara(estado.pagina || 'inicio');
+    aviso(`Exemplo removido: ${r.lancamentos} lançamentos e ${r.boletos} boletos`);
+  },
   'apagar-tudo': () => { if (confirm('Apagar todos os lançamentos, boletos e ajustes da sua conta (em todos os aparelhos)?')) { store.apagarTudo(); irPara('inicio'); } },
 };
 

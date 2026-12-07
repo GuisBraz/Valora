@@ -525,11 +525,31 @@ export function paraCSV({ colunas, linhas, numericas = [] }) {
 }
 
 // ---------- dados de exemplo ----------
+const BOLETOS_EXEMPLO = ['b-aluguel', 'b-internet', 'b-curso', 'b-ipva'];
+const ORCAMENTOS_EXEMPLO = { Casa: 1750, Moto: 600, Mercado: 1100, Boletos: 900, 'Diversão': 500, 'Saúde': 200, 'Outros gastos': 300 };
+const ehExemplo = t => t.id.startsWith('of-ex-');
+
+export const temExemplo = () => d.transacoes.some(ehExemplo) || d.boletos.some(b => BOLETOS_EXEMPLO.includes(b.id));
+
+/** Tira só o que veio de "Dados de exemplo". Lançamentos reais, bancos conectados, categorias e regras ficam. */
+export function removerExemplo() {
+  const antes = d.transacoes.length;
+  d.transacoes = d.transacoes.filter(t => !ehExemplo(t));
+  const boletos = d.boletos.length;
+  d.boletos = d.boletos.filter(b => !BOLETOS_EXEMPLO.includes(b.id));
+  if (d.config.nome === 'Visitante') {
+    d.config.nome = '';
+    if (d.config.salarioPrevisto === 5200) d.config.salarioPrevisto = 0;
+    d.categorias.saida.forEach(c => { if (ORCAMENTOS_EXEMPLO[c.nome] === c.orcamento) c.orcamento = 0; });
+  }
+  salvar();
+  return { lancamentos: antes - d.transacoes.length, boletos: boletos - d.boletos.length };
+}
+
 export function carregarExemplo() {
   d = padrao();
   d.config = { salarioPrevisto: 5200, nome: 'Visitante' };
-  const orc = { Casa: 1750, Moto: 600, Mercado: 1100, Boletos: 900, 'Diversão': 500, 'Saúde': 200, 'Outros gastos': 300 };
-  d.categorias.saida.forEach(c => { if (orc[c.nome]) c.orcamento = orc[c.nome]; });
+  d.categorias.saida.forEach(c => { if (ORCAMENTOS_EXEMPLO[c.nome]) c.orcamento = ORCAMENTOS_EXEMPLO[c.nome]; });
 
   const atual = mesAtual();
   const diaHoje = Number(hojeISO().slice(8));

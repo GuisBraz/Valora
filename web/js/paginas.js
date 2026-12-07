@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.2';
+const VERSAO = '2.2.1';
 
 // ---------- peças reutilizadas ----------
 function itemTransacao(t) {
@@ -69,7 +69,7 @@ function vazio() {
   return `<div class="cartao boas-vindas">
     <div class="bv-icone">💰</div>
     <h2>Comece por aqui</h2>
-    <p class="nota">Lance entradas, saídas e boletos pelo botão “+ Novo”. A conexão automática com os bancos (Open Finance) chega na próxima etapa.</p>
+    <p class="nota">Lance entradas, saídas e boletos pelo botão “+ Novo”. Ou conecte seus bancos em Open Finance para os lançamentos chegarem sozinhos.</p>
     <div class="botoes centro">
       <button class="botao" data-acao="novo">Fazer o primeiro lançamento</button>
       <button class="botao sec" data-acao="exemplo">Ver com dados de exemplo</button>
@@ -120,6 +120,7 @@ export function inicio(estado) {
 
   const temReserva = d.categorias.saida.some(c => c.reserva);
   return `
+  ${avisoExemplo()}
   ${temReserva ? '' : avisoSugeridas()}
   <div class="kpis">
     <section class="kpi destaque">
@@ -324,6 +325,11 @@ export function custos(estado) {
 }
 
 /** Contas antigas (sem a reserva): convite para incluir as categorias sugeridas. */
+function avisoExemplo() {
+  return store.temExemplo() ? `<div class="aviso-sugeridas"><span><b>Dados de exemplo</b>Há lançamentos e boletos inventados misturados aqui. Remova para ficar só com os seus (bancos conectados, categorias e regras ficam).</span>
+    <button class="botao" data-acao="remover-exemplo">Remover dados de exemplo</button></div>` : '';
+}
+
 function avisoSugeridas() {
   return `<div class="aviso-sugeridas"><span><b>Categorias sugeridas</b>Sua conta ainda usa as categorias antigas. Inclua Casa, Moto, Mercado, Boletos, Diversão e Reserva de emergência (com as regras). Nada é apagado: depois você exclui as antigas que não quiser.</span>
     <button class="botao" data-acao="usar-sugeridas">Incluir categorias sugeridas</button></div>`;
@@ -504,7 +510,7 @@ export function config(estado, sessao) {
     <p class="nota">Tudo fica salvo na nuvem, cifrado. Planilhas e backups baixados ficam abertos no aparelho.</p>
     <div class="botoes">
       <button class="botao sec" data-pagina="relatorios">Relatórios e backup</button>
-      <button class="botao sec" data-acao="exemplo">Dados de exemplo</button>
+      ${store.temExemplo() ? '<button class="botao sec" data-acao="remover-exemplo">Remover dados de exemplo</button>' : '<button class="botao sec" data-acao="exemplo">Dados de exemplo</button>'}
       <button class="botao perigo" data-acao="apagar-tudo">Apagar tudo</button>
     </div>
   </section>

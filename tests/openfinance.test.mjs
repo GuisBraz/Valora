@@ -59,3 +59,21 @@ test('buscar de novo não duplica no store', async () => {
   assert.equal(shell.categoria, 'Moto', 'regra fixa POSTO/SHELL → Moto');
   assert.equal(store.dados().transacoes.find(t => t.id === 'of-pluggy-t5').categoria, store.NAO_CONTAR, 'pagamento da fatura não conta');
 });
+
+test('remover dados de exemplo mantém os lançamentos reais do banco', async () => {
+  const store = await import('../web/js/store.js');
+  store.carregarExemplo();
+  store.salvarConexao({ nome: 'Itaú', itemId: 'eae55bff-07a2-4101-8bfa-50a929271ac7' });
+  store.importarTransacoes(converter(resposta, 'Itaú'));
+  assert.ok(store.temExemplo());
+  const r = store.removerExemplo();
+  assert.ok(r.lancamentos > 50);
+  assert.equal(r.boletos, 4);
+  assert.equal(store.temExemplo(), false);
+  const d = store.dados();
+  assert.ok(d.transacoes.length >= 4 && d.transacoes.every(t => t.id.startsWith('of-pluggy-')));
+  assert.equal(d.conexoes.length, 1);
+  assert.equal(d.config.nome, '');
+  assert.equal(d.config.salarioPrevisto, 0);
+  assert.ok(d.regras.length > 0);
+});
