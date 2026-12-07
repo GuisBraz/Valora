@@ -20,7 +20,11 @@ web/                    site (HTML/CSS/JS puro, sem build)
   js/nuvem-supabase.js  acesso ao Supabase
   js/nuvem-demo.js      nuvem em memória (demonstração e testes)
   js/store.js           regras de negócio e cálculos do mês
-  js/app.js, main.js    telas
+  js/main.js            telas de acesso (entrar, criar conta, recuperar)
+  js/app.js             menu lateral, navegação, formulários e ações
+  js/paginas.js         páginas: Início, Entradas e saídas, Custos, Open Finance, Relatórios, Configurações
+  js/graficos.js        gráficos em SVG (evolução, rosca, minigráficos) com dica ao passar o mouse
+  js/util.js            formatação (R$, datas) e cores do modo escuro
   vendor/supabase.js    @supabase/supabase-js 2.119.2 (UMD)
 supabase/migrations/    tabelas e regras de segurança (RLS)
 docs/CRIPTOGRAFIA.md    especificação da criptografia

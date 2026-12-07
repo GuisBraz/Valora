@@ -7,62 +7,76 @@ export const A_CLASSIFICAR = '';
 let regraSeq = 0;
 const regra = (texto, tipo, categoria) => ({ id: 'r' + (++regraSeq), texto, tipo, categoria });
 
+/** Paleta das categorias, em ordem fixa (validada para daltonismo). Nova categoria pega a próxima livre. */
+export const PALETA = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+export const COR_OUTROS = '#8a93a6';
+export const CATEGORIA_RESERVA = 'Reserva de emergência';
+
+export const categoriasSaidaSugeridas = () => [
+  { nome: 'Casa', cor: PALETA[0], orcamento: 0 },
+  { nome: 'Moto', cor: PALETA[1], orcamento: 0 },
+  { nome: 'Mercado', cor: PALETA[2], orcamento: 0 },
+  { nome: 'Boletos', cor: PALETA[3], orcamento: 0 },
+  { nome: 'Diversão', cor: PALETA[4], orcamento: 0 },
+  { nome: CATEGORIA_RESERVA, cor: PALETA[5], orcamento: 0, reserva: true, percentualSalario: 10 },
+  { nome: 'Saúde', cor: PALETA[6], orcamento: 0 },
+  { nome: 'Outros gastos', cor: COR_OUTROS, orcamento: 0 },
+];
+
+const regrasSugeridas = () => [
+  // Movimentos que não são gasto nem renda (evita contar duas vezes)
+  regra('PAGAMENTO DE FATURA', 'ambos', NAO_CONTAR),
+  regra('PAGAMENTO FATURA', 'ambos', NAO_CONTAR),
+  regra('PAGTO FATURA', 'ambos', NAO_CONTAR),
+  regra('PAGAMENTO RECEBIDO', 'ambos', NAO_CONTAR),
+  // Dinheiro guardado conta para a reserva
+  regra('APLICACAO', 'saida', CATEGORIA_RESERVA),
+  regra('POUPANCA', 'saida', CATEGORIA_RESERVA),
+  // Entradas
+  regra('SALARIO', 'entrada', 'Salário'),
+  regra('FOLHA', 'entrada', 'Salário'),
+  regra('RENDIMENTO', 'entrada', 'Investimentos'),
+  regra('DIVIDENDO', 'entrada', 'Investimentos'),
+  regra('JUROS SOBRE CAPITAL', 'entrada', 'Investimentos'),
+  // Saídas
+  regra('POSTO', 'saida', 'Moto'),
+  regra('SHELL', 'saida', 'Moto'),
+  regra('IPIRANGA', 'saida', 'Moto'),
+  regra('PETROBRAS', 'saida', 'Moto'),
+  regra('SUPERMERC', 'saida', 'Mercado'),
+  regra('ATACAD', 'saida', 'Mercado'),
+  regra('ASSAI', 'saida', 'Mercado'),
+  regra('CARREFOUR', 'saida', 'Mercado'),
+  regra('HORTIFRUTI', 'saida', 'Mercado'),
+  regra('IFOOD', 'saida', 'Diversão'),
+  regra('RESTAUR', 'saida', 'Diversão'),
+  regra('LANCHON', 'saida', 'Diversão'),
+  regra('PIZZ', 'saida', 'Diversão'),
+  regra('CINEMA', 'saida', 'Diversão'),
+  regra('NETFLIX', 'saida', 'Diversão'),
+  regra('SPOTIFY', 'saida', 'Diversão'),
+  regra('PRIME VIDEO', 'saida', 'Diversão'),
+  regra('ALUGUEL', 'saida', 'Casa'),
+  regra('IMOBILIARIA', 'saida', 'Casa'),
+  regra('ENERGIA', 'saida', 'Casa'),
+  regra('DROGA', 'saida', 'Saúde'),
+  regra('FARMAC', 'saida', 'Saúde'),
+];
+
 export function padrao() {
   return {
-    versao: 1,
-    config: { salarioPrevisto: 0, metaPoupanca: 0 },
+    versao: 2,
+    config: { salarioPrevisto: 0, nome: '' },
     categorias: {
       entrada: [
-        { nome: 'Salário', cor: '#1f9d6b' },
-        { nome: 'Investimentos', cor: '#2f7fc1' },
-        { nome: 'Extras', cor: '#c98a14' },
-        { nome: 'Outras entradas', cor: '#7b8794' },
+        { nome: 'Salário', cor: PALETA[0] },
+        { nome: 'Investimentos', cor: PALETA[2] },
+        { nome: 'Extras', cor: PALETA[1] },
+        { nome: 'Outras entradas', cor: COR_OUTROS },
       ],
-      saida: [
-        { nome: 'Gasolina', cor: '#e46a2e', orcamento: 0 },
-        { nome: 'Mercado', cor: '#1f9d6b', orcamento: 0 },
-        { nome: 'Saídas', cor: '#b4519a', orcamento: 0 },
-        { nome: 'Moradia', cor: '#2f7fc1', orcamento: 0 },
-        { nome: 'Contas fixas', cor: '#6a5acd', orcamento: 0 },
-        { nome: 'Saúde', cor: '#d64545', orcamento: 0 },
-        { nome: 'Assinaturas', cor: '#8a6d3b', orcamento: 0 },
-        { nome: 'Outros gastos', cor: '#7b8794', orcamento: 0 },
-      ],
+      saida: categoriasSaidaSugeridas(),
     },
-    regras: [
-      // Movimentos que não são gasto nem renda (evita contar duas vezes)
-      regra('PAGAMENTO DE FATURA', 'ambos', NAO_CONTAR),
-      regra('PAGAMENTO FATURA', 'ambos', NAO_CONTAR),
-      regra('PAGTO FATURA', 'ambos', NAO_CONTAR),
-      regra('PAGAMENTO RECEBIDO', 'ambos', NAO_CONTAR),
-      regra('APLICACAO', 'saida', NAO_CONTAR),
-      // Entradas
-      regra('SALARIO', 'entrada', 'Salário'),
-      regra('FOLHA', 'entrada', 'Salário'),
-      regra('RENDIMENTO', 'entrada', 'Investimentos'),
-      regra('DIVIDENDO', 'entrada', 'Investimentos'),
-      regra('JUROS SOBRE CAPITAL', 'entrada', 'Investimentos'),
-      // Saídas
-      regra('POSTO', 'saida', 'Gasolina'),
-      regra('SHELL', 'saida', 'Gasolina'),
-      regra('IPIRANGA', 'saida', 'Gasolina'),
-      regra('PETROBRAS', 'saida', 'Gasolina'),
-      regra('SUPERMERC', 'saida', 'Mercado'),
-      regra('ATACAD', 'saida', 'Mercado'),
-      regra('ASSAI', 'saida', 'Mercado'),
-      regra('CARREFOUR', 'saida', 'Mercado'),
-      regra('HORTIFRUTI', 'saida', 'Mercado'),
-      regra('IFOOD', 'saida', 'Saídas'),
-      regra('RESTAUR', 'saida', 'Saídas'),
-      regra('LANCHON', 'saida', 'Saídas'),
-      regra('PIZZ', 'saida', 'Saídas'),
-      regra('CINEMA', 'saida', 'Saídas'),
-      regra('NETFLIX', 'saida', 'Assinaturas'),
-      regra('SPOTIFY', 'saida', 'Assinaturas'),
-      regra('PRIME VIDEO', 'saida', 'Assinaturas'),
-      regra('DROGA', 'saida', 'Saúde'),
-      regra('FARMAC', 'saida', 'Saúde'),
-    ],
+    regras: regrasSugeridas(),
     transacoes: [],   // {id, data:'AAAA-MM-DD', descricao, valor>0, tipo:'entrada'|'saida', categoria, conta, origem:'banco'|'manual'}
     boletos: [],      // {id, descricao, valor, dia, categoria, repeticao:'mensal'|'unico'|'parcelado', inicio:'AAAA-MM', parcelas, pagamentos:{'AAAA-MM':{data, valor, transacaoId}}}
   };
@@ -137,18 +151,47 @@ export function reaplicarRegras(somenteSemCategoria = true, gravar = true) {
   return n;
 }
 
-export function salvarCategoria(tipo, nomeOriginal, { nome, cor, orcamento }) {
+export function salvarCategoria(tipo, nomeOriginal, { nome, cor, orcamento, percentualSalario }) {
   const lista = d.categorias[tipo];
   nome = nome.trim();
   if (!nome) return;
   const existente = lista.find(c => c.nome === nomeOriginal);
+  const campos = { nome, cor, orcamento: Number(orcamento) || 0 };
+  if (percentualSalario != null) campos.percentualSalario = Math.max(0, Math.min(100, Number(percentualSalario) || 0));
   if (existente) {
     if (nome !== nomeOriginal) renomearCategoria(nomeOriginal, nome);
-    Object.assign(existente, { nome, cor, orcamento: Number(orcamento) || 0 });
+    Object.assign(existente, campos);
   } else {
-    lista.push({ nome, cor, orcamento: Number(orcamento) || 0 });
+    lista.push(campos);
   }
   salvar();
+}
+
+/** Próxima cor livre da paleta (ordem fixa); se acabar, cinza de "outros". */
+export function proximaCor(tipo) {
+  const usadas = new Set(d.categorias[tipo].map(c => c.cor));
+  return PALETA.find(c => !usadas.has(c)) || COR_OUTROS;
+}
+
+/** Para contas antigas: acrescenta as categorias e regras sugeridas que faltam (não apaga nada). */
+export function aplicarCategoriasSugeridas() {
+  let n = 0;
+  const nomes = new Set(d.categorias.saida.map(c => c.nome));
+  for (const c of categoriasSaidaSugeridas()) {
+    if (nomes.has(c.nome)) continue;
+    if (d.categorias.saida.some(x => x.cor === c.cor)) c.cor = proximaCor('saida');
+    const iOutros = d.categorias.saida.findIndex(x => x.nome === 'Outros gastos');
+    if (iOutros >= 0) d.categorias.saida.splice(iOutros, 0, c); else d.categorias.saida.push(c);
+    n++;
+  }
+  const textos = new Set(d.regras.map(r => normalizar(r.texto) + '|' + r.tipo));
+  for (const r of regrasSugeridas()) {
+    if (textos.has(normalizar(r.texto) + '|' + r.tipo)) continue;
+    d.regras.push({ ...r, id: novoId('r') });
+    n++;
+  }
+  if (n) { reaplicarRegras(true, false); salvar(); }
+  return n;
 }
 function renomearCategoria(de, para) {
   d.transacoes.forEach(t => { if (t.categoria === de) t.categoria = para; });
@@ -292,12 +335,24 @@ export function resumo(mes) {
   const aPagar = soma(pendentes, b => b.valor);
 
   const salarioRecebido = soma(entradasLista.filter(t => t.categoria === 'Salário'), t => t.valor);
-  const salarioAReceber = Math.max(0, (Number(d.config.salarioPrevisto) || 0) - salarioRecebido);
-  const meta = Number(d.config.metaPoupanca) || 0;
-  const disponivel = entradas + salarioAReceber - saidas - aPagar - meta;
+  const salarioPrevisto = Number(d.config.salarioPrevisto) || 0;
+  const salarioAReceber = Math.max(0, salarioPrevisto - salarioRecebido);
+
+  // Reserva de emergência: o ideal é uma % do salário; o "guardado" são as saídas nessa categoria.
+  const catReserva = d.categorias.saida.find(c => c.reserva);
+  let reserva = null;
+  if (catReserva) {
+    const percentual = Number(catReserva.percentualSalario) || 0;
+    const base = salarioPrevisto || salarioRecebido;
+    const ideal = centavos(base * percentual / 100);
+    const guardado = soma(contam(saidasLista).filter(t => t.categoria === catReserva.nome), t => t.valor)
+      + soma(pendentes.filter(p => p.boleto.categoria === catReserva.nome), p => p.valor);
+    reserva = { nome: catReserva.nome, cor: catReserva.cor, percentual, base, ideal, guardado, falta: Math.max(0, ideal - guardado), pct: ideal > 0 ? guardado / ideal : null };
+  }
+  const disponivel = entradas + salarioAReceber - saidas - aPagar - (reserva?.falta || 0);
 
   const porCat = (tipo, lista) => {
-    const cats = d.categorias[tipo].map(c => ({ ...c, gasto: 0, previsto: 0 }));
+    const cats = d.categorias[tipo].map(c => ({ ...c, orcamento: c.reserva ? (reserva?.ideal || 0) : (Number(c.orcamento) || 0), gasto: 0, previsto: 0 }));
     const semCat = { nome: A_CLASSIFICAR, cor: corDaCategoria('', tipo), gasto: 0, previsto: 0, orcamento: 0 };
     for (const t of contam(lista)) {
       const c = cats.find(x => x.nome === t.categoria) || semCat;
@@ -311,18 +366,25 @@ export function resumo(mes) {
     return todas.map(c => {
       const total = c.gasto + c.previsto;
       const pct = c.orcamento > 0 ? total / c.orcamento : null;
-      const status = pct == null ? null : pct > 1 ? 'vermelho' : pct >= 0.8 ? 'amarelo' : 'verde';
-      return { ...c, total, pct, status };
+      const status = pct == null ? null
+        : c.reserva ? (pct >= 1 ? 'verde' : 'amarelo')
+        : pct > 1 ? 'vermelho' : pct >= 0.8 ? 'amarelo' : 'verde';
+      return { ...c, total, pct, status, restante: c.orcamento > 0 ? c.orcamento - total : null };
     });
   };
 
   const hoje = hojeISO();
   const ehAtual = hoje.startsWith(mes);
-  const diasRestantes = ehAtual ? diasNoMes(mes) - Number(hoje.slice(8)) + 1 : null;
+  const dias = diasNoMes(mes);
+  const diaHoje = Number(hoje.slice(8));
+  const diasRestantes = ehAtual ? dias - diaHoje + 1 : null;
+  // Quanto do mês já passou (0 a 1): marca o "ritmo" nas barras dos custos.
+  const progressoMes = ehAtual ? diaHoje / dias : (mes < hoje.slice(0, 7) ? 1 : 0);
 
   return {
-    mes, entradas, saidas, aPagar, salarioAReceber, meta, disponivel,
+    mes, entradas, saidas, aPagar, salarioAReceber, reserva, disponivel,
     saldo: entradas - saidas,
+    dias, diaHoje: ehAtual ? diaHoje : null, progressoMes,
     diasRestantes,
     porDia: diasRestantes ? disponivel / diasRestantes : null,
     categoriasSaida: porCat('saida', saidasLista),
@@ -356,53 +418,158 @@ export function csvDoMes(mes) {
   return '﻿' + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
 }
 
+// ---------- séries e relatórios ----------
+/** Entradas, saídas e saldo dos últimos n meses até mesFim (para os gráficos). */
+export function serieMeses(mesFim, n = 12) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const mes = somarMes(mesFim, -i);
+    const contam = l => l.filter(t => t.categoria !== NAO_CONTAR);
+    const entradas = soma(contam(lancamentos(mes, 'entrada')), t => t.valor);
+    const saidas = soma(contam(lancamentos(mes, 'saida')), t => t.valor);
+    out.push({ mes, entradas: centavos(entradas), saidas: centavos(saidas), saldo: centavos(entradas - saidas) });
+  }
+  return out;
+}
+
+/** Contas/bancos que aparecem nos lançamentos (para filtros e "fatura por conta"). */
+export function contasDisponiveis() {
+  const s = new Set(d.transacoes.map(t => t.conta || 'Sem conta'));
+  if (d.boletos.some(b => Object.keys(b.pagamentos || {}).length)) s.add('Boleto');
+  return [...s].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+/** Mês em que algo foi lançado pela primeira vez (início padrão dos relatórios). */
+export function primeiroMes() {
+  const datas = [...d.transacoes.map(t => t.data.slice(0, 7)), ...d.boletos.flatMap(b => Object.keys(b.pagamentos || {}))].filter(Boolean).sort();
+  return datas[0] || mesAtual();
+}
+
+const brl = v => v.toFixed(2).replace('.', ',');
+
+/**
+ * Planilha personalizada. de/ate: 'AAAA-MM-DD'. contas: lista (vazia = todas). tipo: todos|entrada|saida.
+ * agrupar: detalhado | categoria | mes | conta (fatura por conta e mês).
+ * Devolve { colunas, linhas (valores prontos p/ exibir/CSV), numericas (índices das colunas de valor), total }.
+ */
+export function relatorio({ de, ate, contas = [], tipo = 'todos', agrupar = 'detalhado', incluirNaoContar = false }) {
+  const tipos = tipo === 'todos' ? ['entrada', 'saida'] : [tipo];
+  const itens = [];
+  for (let mes = de.slice(0, 7); mes <= ate.slice(0, 7); mes = somarMes(mes, 1)) {
+    for (const tp of tipos) {
+      for (const t of lancamentos(mes, tp)) {
+        if (t.data < de || t.data > ate) continue;
+        if (!incluirNaoContar && t.categoria === NAO_CONTAR) continue;
+        const conta = t.conta || 'Sem conta';
+        if (contas.length && !contas.includes(conta)) continue;
+        itens.push({ ...t, conta });
+      }
+    }
+  }
+  const sinal = t => (t.tipo === 'saida' ? -t.valor : t.valor);
+  const total = centavos(soma(itens, sinal));
+
+  if (agrupar === 'categoria') {
+    const g = new Map();
+    for (const t of itens) {
+      const k = t.tipo + '|' + (t.categoria || 'A classificar');
+      const x = g.get(k) || { tipo: t.tipo, categoria: t.categoria || 'A classificar', qtde: 0, valor: 0 };
+      x.qtde++; x.valor += t.valor; g.set(k, x);
+    }
+    const linhas = [...g.values()].sort((a, b) => a.tipo.localeCompare(b.tipo) || b.valor - a.valor)
+      .map(x => [x.tipo === 'entrada' ? 'Entrada' : 'Saída', x.categoria, x.qtde, centavos(x.tipo === 'saida' ? -x.valor : x.valor)]);
+    return { colunas: ['Tipo', 'Categoria', 'Lançamentos', 'Total'], linhas, numericas: [3], total };
+  }
+  if (agrupar === 'mes' || agrupar === 'conta') {
+    const porConta = agrupar === 'conta';
+    const g = new Map();
+    for (const t of itens) {
+      const mes = t.data.slice(0, 7);
+      const k = porConta ? t.conta + '|' + mes : mes;
+      const x = g.get(k) || { conta: t.conta, mes, entradas: 0, saidas: 0, qtde: 0 };
+      if (t.tipo === 'entrada') x.entradas += t.valor; else x.saidas += t.valor;
+      x.qtde++; g.set(k, x);
+    }
+    const lista = [...g.values()].sort((a, b) => (porConta ? a.conta.localeCompare(b.conta, 'pt-BR') : 0) || a.mes.localeCompare(b.mes));
+    const linhas = lista.map(x => [
+      ...(porConta ? [x.conta] : []), x.mes, x.qtde, centavos(x.entradas), centavos(-x.saidas), centavos(x.entradas - x.saidas),
+    ]);
+    const c = porConta ? 1 : 0;
+    return { colunas: [...(porConta ? ['Conta'] : []), 'Mês', 'Lançamentos', 'Entradas', 'Saídas', 'Saldo'], linhas, numericas: [c + 2, c + 3, c + 4], total };
+  }
+  const linhas = itens.sort((a, b) => a.data.localeCompare(b.data))
+    .map(t => [t.data, t.tipo === 'entrada' ? 'Entrada' : 'Saída', t.categoria || 'A classificar', t.descricao, t.conta, centavos(sinal(t))]);
+  return { colunas: ['Data', 'Tipo', 'Categoria', 'Descrição', 'Conta', 'Valor'], linhas, numericas: [5], total };
+}
+
+/** CSV para Excel/Planilhas (separador ";", vírgula decimal, BOM para acentos). */
+export function paraCSV({ colunas, linhas, numericas = [] }) {
+  const cel = (v, i) => `"${String(numericas.includes(i) && typeof v === 'number' ? brl(v) : v).replace(/"/g, '""')}"`;
+  return '﻿' + [colunas, ...linhas].map((l, li) => l.map((v, i) => (li === 0 ? cel(v, -1) : cel(v, i))).join(';')).join('\r\n');
+}
+
 // ---------- dados de exemplo ----------
 export function carregarExemplo() {
   d = padrao();
-  d.config = { salarioPrevisto: 5200, metaPoupanca: 500 };
-  const orc = { Gasolina: 600, Mercado: 1100, 'Saídas': 400, Assinaturas: 80, 'Saúde': 200, Moradia: 1500, 'Contas fixas': 900 };
+  d.config = { salarioPrevisto: 5200, nome: 'Visitante' };
+  const orc = { Casa: 1750, Moto: 600, Mercado: 1100, Boletos: 900, 'Diversão': 500, 'Saúde': 200, 'Outros gastos': 300 };
   d.categorias.saida.forEach(c => { if (orc[c.nome]) c.orcamento = orc[c.nome]; });
 
   const atual = mesAtual();
-  const anterior = somarMes(atual, -1);
   const diaHoje = Number(hojeISO().slice(8));
+  // [dia, descrição, valor, tipo, conta, varia?]
   const base = [
-    [1, 'RENDIMENTO POUPANCA', 32.4, 'entrada', 'Nubank'],
-    [1, 'IFOOD *RESTAURANTE', 89.9, 'saida', 'Cartão Nubank'],
-    [2, 'AUTO POSTO SAO JOSE', 250, 'saida', 'Cartão Nubank'],
-    [3, 'SUPERMERCADO BOM PRECO', 432.17, 'saida', 'Cartão Nubank'],
-    [3, 'NETFLIX.COM', 55.9, 'saida', 'Cartão Nubank'],
-    [4, 'RESTAURANTE SABOR', 180, 'saida', 'Cartão Nubank'],
-    [4, 'PIX ENVIADO FULANO DE TAL', 60, 'saida', 'Nubank'],
-    [5, 'SALARIO EMPRESA LTDA', 5200, 'entrada', 'Itaú'],
-    [5, 'PIZZARIA DO BAIRRO', 120, 'saida', 'Cartão Nubank'],
-    [6, 'PAGAMENTO DE FATURA', 2310.55, 'saida', 'Nubank'],
-    [6, 'POSTO IPIRANGA', 180, 'saida', 'Cartão Nubank'],
-    [10, 'PIX ENVIADO IMOBILIARIA', 1400, 'saida', 'Itaú'],
-    [12, 'ATACADAO', 520.4, 'saida', 'Cartão Nubank'],
-    [14, 'PIX RECEBIDO VENDA BICICLETA', 750, 'entrada', 'Nubank'],
-    [15, 'DROGARIA SAO PAULO', 74.3, 'saida', 'Cartão Nubank'],
-    [18, 'POSTO SHELL', 210, 'saida', 'Cartão Nubank'],
-    [20, 'CINEMA SHOPPING', 64, 'saida', 'Cartão Nubank'],
-    [22, 'SUPERMERCADO BOM PRECO', 288.9, 'saida', 'Cartão Nubank'],
-    [25, 'DIVIDENDOS ITSA4', 41.2, 'entrada', 'XP'],
+    [1, 'RENDIMENTO POUPANCA', 32.4, 'entrada', 'Nubank', true],
+    [1, 'IFOOD *RESTAURANTE', 89.9, 'saida', 'Cartão Nubank', true],
+    [2, 'AUTO POSTO SAO JOSE', 250, 'saida', 'Cartão Nubank', true],
+    [3, 'SUPERMERCADO BOM PRECO', 432.17, 'saida', 'Cartão Nubank', true],
+    [3, 'NETFLIX.COM', 55.9, 'saida', 'Cartão Nubank', false],
+    [4, 'RESTAURANTE SABOR', 180, 'saida', 'Cartão Nubank', true],
+    [4, 'PIX ENVIADO FULANO DE TAL', 60, 'saida', 'Nubank', true],
+    [5, 'SALARIO EMPRESA LTDA', 5200, 'entrada', 'Itaú', false],
+    [5, 'PIZZARIA DO BAIRRO', 120, 'saida', 'Cartão Nubank', true],
+    [6, 'PAGAMENTO DE FATURA', 2310.55, 'saida', 'Nubank', true],
+    [6, 'POSTO IPIRANGA', 180, 'saida', 'Cartão Nubank', true],
+    [7, 'APLICACAO CDB RESERVA', 450, 'saida', 'Itaú', true],
+    [8, 'ENERGIA ELETRICA', 210.35, 'saida', 'Itaú', true],
+    [10, 'PIX ENVIADO IMOBILIARIA', 1400, 'saida', 'Itaú', false],
+    [12, 'ATACADAO', 520.4, 'saida', 'Cartão Nubank', true],
+    [15, 'DROGARIA SAO PAULO', 74.3, 'saida', 'Cartão Nubank', true],
+    [16, 'LOJA DE PECAS MOTO', 95, 'saida', 'Cartão Nubank', true],
+    [18, 'POSTO SHELL', 210, 'saida', 'Cartão Nubank', true],
+    [20, 'CINEMA SHOPPING', 64, 'saida', 'Cartão Nubank', true],
+    [22, 'SUPERMERCADO BOM PRECO', 288.9, 'saida', 'Cartão Nubank', true],
+    [25, 'DIVIDENDOS ITSA4', 41.2, 'entrada', 'XP', true],
   ];
+  // Extras que aparecem só em alguns meses (índice = meses atrás)
+  const extras = {
+    1: [[14, 'PIX RECEBIDO VENDA BICICLETA', 750, 'entrada', 'Nubank']],
+    3: [[19, 'PIX RECEBIDO FREELA SITE', 1200, 'entrada', 'Nubank']],
+    4: [[23, 'LOJA DE ROUPAS CENTRO', 389.9, 'saida', 'Cartão Nubank']],
+  };
+  const fator = [1, 0.94, 1.08, 0.97, 1.13, 0.9]; // varia os gastos de um mês para o outro
 
   d.boletos = [
-    { id: 'b-aluguel', descricao: 'Aluguel', valor: 1400, dia: 10, categoria: 'Moradia', repeticao: 'mensal', inicio: somarMes(atual, -6), parcelas: 1, pagamentos: {} },
-    { id: 'b-internet', descricao: 'Internet', valor: 119.9, dia: 15, categoria: 'Contas fixas', repeticao: 'mensal', inicio: somarMes(atual, -6), parcelas: 1, pagamentos: {} },
-    { id: 'b-curso', descricao: 'Curso técnico', valor: 650, dia: 20, categoria: 'Contas fixas', repeticao: 'parcelado', inicio: anterior, parcelas: 12, pagamentos: {} },
-    { id: 'b-ipva', descricao: 'IPVA (cota única)', valor: 845.3, dia: 28, categoria: 'Outros gastos', repeticao: 'unico', inicio: atual, parcelas: 1, pagamentos: {} },
+    { id: 'b-aluguel', descricao: 'Aluguel', valor: 1400, dia: 10, categoria: 'Casa', repeticao: 'mensal', inicio: somarMes(atual, -6), parcelas: 1, pagamentos: {} },
+    { id: 'b-internet', descricao: 'Internet', valor: 119.9, dia: 15, categoria: 'Boletos', repeticao: 'mensal', inicio: somarMes(atual, -6), parcelas: 1, pagamentos: {} },
+    { id: 'b-curso', descricao: 'Curso técnico', valor: 650, dia: 20, categoria: 'Boletos', repeticao: 'parcelado', inicio: somarMes(atual, -3), parcelas: 12, pagamentos: {} },
+    { id: 'b-ipva', descricao: 'IPVA (cota única)', valor: 845.3, dia: 28, categoria: 'Moto', repeticao: 'unico', inicio: atual, parcelas: 1, pagamentos: {} },
   ];
-  // mês anterior: internet e curso pagos à mão
-  d.boletos[1].pagamentos[anterior] = { data: `${anterior}-15`, valor: 119.9, transacaoId: null };
-  d.boletos[2].pagamentos[anterior] = { data: `${anterior}-20`, valor: 650, transacaoId: null };
 
   const lista = [];
-  for (const [mes, limite] of [[anterior, 31], [atual, diaHoje]]) {
-    base.forEach(([dia, descricao, valor, tipo, conta], i) => {
+  for (let atras = 5; atras >= 0; atras--) {
+    const mes = somarMes(atual, -atras);
+    const limite = atras === 0 ? diaHoje : 31;
+    const f = fator[atras];
+    // meses passados: internet e curso pagos à mão (o aluguel é ligado ao PIX automaticamente)
+    if (atras > 0) {
+      d.boletos[1].pagamentos[mes] = { data: `${mes}-15`, valor: 119.9, transacaoId: null };
+      if (atras <= 3) d.boletos[2].pagamentos[mes] = { data: `${mes}-20`, valor: 650, transacaoId: null };
+    }
+    [...base, ...(extras[atras] || [])].forEach(([dia, descricao, valor, tipo, conta, varia], i) => {
       if (dia > limite) return;
-      lista.push({ idExterno: `ex-${mes}-${i}`, data: `${mes}-${pad(Math.min(dia, diasNoMes(mes)))}`, descricao, valor, tipo, conta });
+      const v = varia ? centavos(valor * (tipo === 'saida' ? f : 1 + (f - 1) / 2)) : valor;
+      lista.push({ idExterno: `ex-${mes}-${i}`, data: `${mes}-${pad(Math.min(dia, diasNoMes(mes)))}`, descricao, valor: v, tipo, conta });
     });
   }
   salvar();

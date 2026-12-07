@@ -1,9 +1,9 @@
 // Guarda só os arquivos do site (nunca dados) para abrir rápido e sem internet.
 // Rede primeiro; se falhar, usa a cópia. Chamadas ao Supabase passam direto.
-const CACHE = 'valora-v1';
+const CACHE = 'valora-v2';
 const ARQUIVOS = [
   './', 'index.html', 'css/app.css', 'vendor/supabase.js',
-  'js/main.js', 'js/app.js', 'js/store.js', 'js/sessao.js', 'js/cripto.js', 'js/config.js', 'js/nuvem-supabase.js', 'js/nuvem-demo.js',
+  'js/main.js', 'js/app.js', 'js/paginas.js', 'js/graficos.js', 'js/util.js', 'js/store.js', 'js/sessao.js', 'js/cripto.js', 'js/config.js', 'js/nuvem-supabase.js', 'js/nuvem-demo.js',
   'manifest.webmanifest', 'img/valora-logo.png', 'icons/icone-192.png',
 ];
 

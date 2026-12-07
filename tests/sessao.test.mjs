@@ -17,11 +17,11 @@ test('conta nova gera código, sobe só dados cifrados e outro aparelho recebe e
   assert.equal(r.primeiraVez, true);
   assert.ok(nuvem._registros.size >= 3, 'subiu config, categorias e regras');
 
-  storeA.salvarTransacao({ tipo: 'saida', valor: 180, descricao: 'POSTO IPIRANGA', data: '2026-12-06', conta: 'Dinheiro', categoria: 'Gasolina' });
+  storeA.salvarTransacao({ tipo: 'saida', valor: 180, descricao: 'POSTO IPIRANGA', data: '2026-12-06', conta: 'Dinheiro', categoria: 'Moto' });
   await a.enviarAgora();
   await espera(450); await a.enviarAgora();
   const tudo = JSON.stringify([...nuvem._registros.values()]);
-  assert.ok(!tudo.includes('IPIRANGA') && !tudo.includes('Gasolina') && !tudo.includes('180'), 'nada legível na nuvem');
+  assert.ok(!tudo.includes('IPIRANGA') && !tudo.includes('Moto') && !tudo.includes('180'), 'nada legível na nuvem');
 
   // segundo aparelho entra com a mesma senha e vê a transação
   const b = criarSessao({ nuvem, store: storeB, iteracoes: ITER });
@@ -46,14 +46,14 @@ test('senha errada não abre; trocar senha e recuperar com código funcionam', a
   const nuvem = criarNuvemDemo();
   const a = criarSessao({ nuvem, store: storeA, iteracoes: ITER });
   const { codigo } = await a.criarConta('x@y.z', 'senha original 123');
-  storeA.salvarConfig({ metaPoupanca: 777 });
+  storeA.salvarConfig({ salarioPrevisto: 777 });
   await espera(450); await a.enviarAgora();
   await a.bloquear();
-  assert.equal(storeA.dados().config.metaPoupanca, 0, 'bloquear tira os dados da memória');
+  assert.equal(storeA.dados().config.salarioPrevisto, 0, 'bloquear tira os dados da memória');
 
   await assert.rejects(a.desbloquear('senha errada 999'), /Senha incorreta/);
   await a.desbloquear('senha original 123');
-  assert.equal(storeA.dados().config.metaPoupanca, 777);
+  assert.equal(storeA.dados().config.salarioPrevisto, 777);
 
   await assert.rejects(a.trocarSenha('chute 123456', 'nova senha 456789'), /Senha atual incorreta/);
   await a.trocarSenha('senha original 123', 'nova senha 456789');
@@ -64,7 +64,7 @@ test('senha errada não abre; trocar senha e recuperar com código funcionam', a
   await a.bloquear();
   await assert.rejects(a.redefinirComCodigo('terceira senha 000', 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA'), /incorreto/);
   await a.redefinirComCodigo('terceira senha 000', codigo);
-  assert.equal(storeA.dados().config.metaPoupanca, 777);
+  assert.equal(storeA.dados().config.salarioPrevisto, 777);
   await a.bloquear();
   await a.desbloquear('terceira senha 000');
   await a.bloquear();
