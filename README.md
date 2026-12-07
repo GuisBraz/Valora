@@ -32,9 +32,17 @@ tests/                  testes (node --test) e referência em Python
 1. Crie um projeto em https://supabase.com (plano gratuito). Região sugerida: São Paulo.
 2. **SQL Editor** → cole o conteúdo de `supabase/migrations/0001_inicial.sql` → **Run**.
 3. **Authentication → URL Configuration**:
-   - *Site URL*: o endereço onde o site vai ficar (ex.: `https://guisbraz.github.io/Valora/`)
+   - *Site URL*: `https://valora-gb.web.app/`
    - *Redirect URLs*: o mesmo endereço e `http://localhost:5220/` para testes
 4. **Project Settings → API**: copie a *Project URL* e a *anon public key* para `web/js/config.js`. Essa chave é pública por natureza: a proteção vem das regras RLS e da criptografia.
+
+## Publicação
+
+Site no ar em **https://valora-gb.web.app** (Firebase Hosting, projeto `valora-gb`, com cabeçalhos de segurança em `firebase.json`). Para publicar uma versão nova:
+
+```powershell
+npx firebase-tools deploy --only hosting --project valora-gb
+```
 
 ## Rodar no PC
 
