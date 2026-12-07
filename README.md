@@ -21,7 +21,7 @@ web/                    site (HTML/CSS/JS puro, sem build)
   js/nuvem-demo.js      nuvem em memória (demonstração e testes)
   js/store.js           regras de negócio e cálculos do mês
   js/app.js, main.js    telas
-  vendor/supabase.js    @supabase/supabase-js 2.45.4 (UMD)
+  vendor/supabase.js    @supabase/supabase-js 2.119.2 (UMD)
 supabase/migrations/    tabelas e regras de segurança (RLS)
 docs/CRIPTOGRAFIA.md    especificação da criptografia
 tests/                  testes (node --test) e referência em Python

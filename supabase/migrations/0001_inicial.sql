@@ -56,7 +56,9 @@ create policy "registros: dono cria" on public.registros for insert to authentic
 create policy "registros: dono altera" on public.registros for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 -- exclusão é lógica (excluido = true): assim o tempo real avisa os outros aparelhos sem vazar nada
 
-revoke all on public.cofres, public.registros from anon;
+-- Acesso pela API só para quem está logado (anônimo não vê nada). Sem DELETE: nem o próprio app apaga linhas.
+revoke all on public.cofres, public.registros from anon, authenticated;
+grant select, insert, update on public.cofres, public.registros to authenticated;
 
 -- Tempo real: avisa os aparelhos conectados quando um registro muda.
 do $$
