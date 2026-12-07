@@ -37,7 +37,7 @@ try {
 } catch { /* ok */ }
 
 function relatorioPadrao(mes = estado.mes) {
-  return { de: `${mes}-01`, ate: `${mes}-${String(store.diasNoMes(mes)).padStart(2, '0')}`, tipo: 'todos', agrupar: 'detalhado', bancos: [], incluirNaoContar: false };
+  return { de: `${mes}-01`, ate: `${mes}-${String(store.diasNoMes(mes)).padStart(2, '0')}`, tipo: 'todos', agrupar: 'detalhado', bancos: [], fatura: '', incluirNaoContar: false };
 }
 
 export function aviso(msg) {
@@ -637,11 +637,12 @@ const acoes = {
   'rel-banco': el => {
     const b = el.dataset.banco, l = estado.rel.bancos;
     estado.rel.bancos = !b ? [] : l.includes(b) ? l.filter(x => x !== b) : [...l, b];
+    estado.rel.fatura = '';
     render();
   },
   'rel-baixar': () => {
     const f = estado.rel;
-    const nome = `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.bancos.length === 1 ? '-' + store.normalizar(f.bancos[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.csv`;
+    const nome = f.fatura ? `valora-fatura-${store.normalizar(f.fatura).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}.csv` : `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.bancos.length === 1 ? '-' + store.normalizar(f.bancos[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.csv`;
     baixar(nome, store.paraCSV(store.relatorio(f)), 'text/csv');
   },
   'fatura-conta': el => {
@@ -696,7 +697,7 @@ conteudo.addEventListener('input', e => {
 // Filtros do relatório
 conteudo.addEventListener('change', e => {
   const el = e.target;
-  if (!el.closest('#form-rel') && el.id !== 'rel-naocontar') return;
+  if (!el.closest('#form-rel') && el.id !== 'rel-naocontar' && el.id !== 'rel-fatura') return;
   const v = el.type === 'checkbox' ? el.checked : el.value;
   if ((el.name === 'de' || el.name === 'ate') && !v) return;
   estado.rel[el.name] = v;

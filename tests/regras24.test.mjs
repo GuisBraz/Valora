@@ -54,24 +54,33 @@ test('regras em lote acham a categoria (com traço diferente) e reclassificam o 
   assert.equal(cat('l1'), 'APM - Seguros');
 });
 
-test('fatura do cartão: itens pela fatura do banco ou pelo fechamento', () => {
+test('fatura do cartão: pelo fechamento, com o nome do mês das compras e filtro no relatório', () => {
   base();
-  const prox = store.somarMes(mes, 1);
+  const prox = store.somarMes(mes, 1), ant = store.somarMes(mes, -1);
   store.salvarConexao({ nome: 'Nubank', itemId: 'x', contas: [{ nome: 'Cartão Nubank', cartao: true, saldo: 500, limite: 1000, disponivel: 500,
     fechamento: `${mes}-05`, vencimento: `${mes}-12`, faturas: [{ id: 'bill-1', vencimento: `${prox}-12`, total: 260 }],
-    pendentes: [] }] });
+    pendentes: [{ data: dia(4), descricao: 'PENDENTE', valor: 10, tipo: 'saida' }] }] });
   store.importarTransacoes([
-    lanc('c1', dia(3), 'MERCADO', 100, 'saida', 'Cartão Nubank'),                       // antes do fechamento: fatura deste mês
-    lanc('c2', dia(8), 'FARMACIA', 60, 'saida', 'Cartão Nubank'),                      // depois: próxima
+    lanc('c1', dia(3), 'MERCADO', 100, 'saida', 'Cartão Nubank'),                       // antes do fechamento (dia 5)
+    lanc('c2', dia(8), 'FARMACIA', 60, 'saida', 'Cartão Nubank'),                      // depois: fatura seguinte
     lanc('c3', dia(1), 'PARCELA 2/3', 200, 'saida', 'Cartão Nubank', { faturaId: 'bill-1' }), // o banco diz qual fatura
   ]);
-  const agora = store.faturasDoMes(mes).find(f => f.conta === 'Cartão Nubank');
-  assert.deepEqual(agora.itens.map(t => t.id), ['of-pluggy-c1']);
-  assert.equal(agora.totalBanco, 500);
-  const depois = store.faturasDoMes(prox).find(f => f.conta === 'Cartão Nubank');
-  assert.deepEqual(depois.itens.map(t => t.id).sort(), ['of-pluggy-c2', 'of-pluggy-c3']);
-  assert.equal(depois.total, 260);
-  assert.equal(depois.totalBanco, 260);
+  assert.equal(store.mesDaFatura(`${mes}-05`), ant); // fecha no começo do mês: é a fatura do mês anterior
+  const aberta = store.faturasDoMes(ant).find(f => f.conta === 'Cartão Nubank');
+  assert.ok(aberta.aberta);
+  assert.deepEqual(aberta.itens.map(t => t.id), ['of-pluggy-c1']);
+  assert.equal(aberta.totalBanco, 500);
+  assert.equal(aberta.totalPendentes, 10);
+  const seguinte = store.faturasDoMes(mes).find(f => f.conta === 'Cartão Nubank');
+  assert.equal(seguinte.fechamento, `${prox}-05`);
+  assert.deepEqual(seguinte.itens.map(t => t.id).sort(), ['of-pluggy-c2', 'of-pluggy-c3']);
+  assert.equal(seguinte.total, 260);
+  assert.equal(seguinte.totalBanco, 260);
+  assert.equal(store.faturasDoCartao('Cartão Nubank').length, 2);
+  const rel = store.relatorio({ de: `${mes}-01`, ate: `${mes}-02`, bancos: ['Nubank'], fatura: `Cartão Nubank|${prox}-05` });
+  assert.equal(rel.lancamentos, 2);
+  assert.equal(rel.total, -260);
+  assert.equal(rel.fatura.chave, `${prox}-05`);
 });
 
 test('relatório junta conta, poupança e cartão do mesmo banco, com subtotal', () => {

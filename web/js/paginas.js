@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.4';
+const VERSAO = '2.4.1';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -319,6 +319,12 @@ function itemPendente(p) {
   </div>`;
 }
 
+/** "Fatura de novembro · fecha 08/12 · vence 15/12 · aberta" */
+export function rotuloFatura(f) {
+  const nome = nomeMes(f.mes).split(' ')[0].toLowerCase();
+  return `Fatura de ${esc(nome)} · ${f.aberta ? 'fecha' : 'fechou'} ${dataCurta(f.fechamento)}${f.vencimento ? ` · ${f.vencimento < store.hojeISO() ? 'venceu' : 'vence'} ${dataCurta(f.vencimento)}` : ''}${f.aberta ? ' · aberta' : ''}`;
+}
+
 function paginaFaturas(estado, abas) {
   const faturas = store.faturasDoMes(estado.mes);
   const busca = store.normalizar(estado.mov.busca);
@@ -338,9 +344,9 @@ function paginaFaturas(estado, abas) {
     const falta = f.totalBanco != null ? Math.round((f.totalBanco - soma) * 100) / 100 : 0;
     return `<section class="fatura">
       <header class="fatura-cab">
-        <div><h3>${esc(f.conta)}</h3><small>${f.vencimento ? `vence ${dataCurta(f.vencimento)}` : `vence em ${esc(nomeMes(estado.mes).toLowerCase())}`}${i.fechamento && f.aberta ? ` · fecha ${dataCurta(i.fechamento)}` : ''}${f.aberta ? ' · fatura aberta' : ''}</small></div>
+        <div><h3>${esc(f.conta)}</h3><small>${rotuloFatura(f)}</small></div>
         <div class="fatura-total"><span>Itens</span><b>${brl(soma)}</b></div>
-        ${f.totalBanco != null ? `<div class="fatura-total"><span>${f.aberta ? 'Banco informa agora' : 'Fatura no banco'}</span><b>${brl(f.totalBanco)}</b></div>` : ''}
+        ${f.totalBanco != null ? `<div class="fatura-total"><span>${f.aberta ? 'Banco informa agora' : 'Total no banco'}</span><b>${brl(f.totalBanco)}</b></div>` : ''}
         ${i.limite != null ? `<div class="fatura-total"><span>Limite</span><b>${brl(i.limite)}</b>${i.disponivel != null ? `<small>${brl(i.disponivel)} livre</small>` : ''}</div>` : ''}
       </header>
       ${falta > 1 ? `<p class="nota fatura-aviso">O banco informa ${brl(falta)} a mais do que os itens que ele mandou. Essas compras ainda não chegaram item a item pelo Open Finance.</p>` : ''}
@@ -356,8 +362,8 @@ function paginaFaturas(estado, abas) {
         ${abas}
         <input class="busca" type="search" id="busca-mov" placeholder="Buscar na fatura…" value="${esc(estado.mov.busca)}" aria-label="Buscar">
       </div>
-      <p class="nota nota-mov">Faturas que vencem em <b>${esc(nomeMes(estado.mes).toLowerCase())}</b>. Cada compra entra em Custos pela própria categoria; o pagamento da fatura só aparece em Saídas.</p>
-      <div id="mov-lista">${faturas.length ? faturas.map(cartao).join('') : '<div class="vazio">Nenhuma fatura de cartão vence neste mês.</div>'}</div>
+      <p class="nota nota-mov">Faturas de <b>${esc(nomeMes(estado.mes).toLowerCase())}</b> (a de novembro é a que fecha no começo de dezembro). Cada compra entra em Custos pela própria categoria; o pagamento da fatura só aparece em Saídas. Para ver as anteriores, troque o mês ou use Relatórios → Fatura.</p>
+      <div id="mov-lista">${faturas.length ? faturas.map(cartao).join('') : '<div class="vazio">Nenhuma fatura de cartão deste mês.</div>'}</div>
     </div>
     <aside class="lado-mov">
       <section class="cartao"><h2>Por categoria</h2>
@@ -560,6 +566,18 @@ function linhaConexao(c, estado) {
 }
 
 // ---------- Relatórios ----------
+/** Com um banco escolhido: lista as faturas dos cartões dele para filtrar. */
+function filtroFatura(f) {
+  if (f.bancos.length !== 1) return '';
+  const cartoes = store.cartoes().filter(c => store.bancoDaConta(c) === f.bancos[0]);
+  if (!cartoes.length) return '';
+  const opcoes = cartoes.flatMap(c => store.faturasDoCartao(c).map(x => ({ v: `${c}|${x.chave}`, t: `${cartoes.length > 1 ? c + ' · ' : ''}${rotuloFatura(x)}` })));
+  return `<label class="campo campo-fatura"><span>Fatura do cartão</span><select name="fatura" form="form-rel" id="rel-fatura">
+    <option value="">Todas (usa o período De/Até)</option>
+    ${opcoes.map(o => `<option value="${esc(o.v)}" ${f.fatura === o.v ? 'selected' : ''}>${o.t}</option>`).join('')}
+  </select></label>`;
+}
+
 export function relatorios(estado) {
   const f = estado.rel;
   const bancos = store.bancosDisponiveis();
@@ -592,7 +610,9 @@ export function relatorios(estado) {
         ${bancos.map(b => `<button class="chip ${f.bancos.includes(b) ? 'ativo' : ''}" data-acao="rel-banco" data-banco="${esc(b)}">${esc(b)}</button>`).join('')}
       </div>
     </div>
+    ${filtroFatura(f)}
     <label class="check"><input type="checkbox" name="incluirNaoContar" form="form-rel" ${f.incluirNaoContar ? 'checked' : ''} id="rel-naocontar"><span>Incluir movimentos marcados como “Não contar” (pagamento de fatura, transferências)</span></label>
+    ${rel.fatura ? `<div class="info-banco rel-fatura"><b>${esc(rel.fatura.conta)} · ${rotuloFatura(rel.fatura)}</b>Itens ${brl(rel.fatura.total)}${rel.fatura.totalPendentes ? ` + ${brl(rel.fatura.totalPendentes)} pendentes` : ''}${rel.fatura.totalBanco != null ? ` · ${rel.fatura.aberta ? 'banco informa agora' : 'total no banco'} ${brl(rel.fatura.totalBanco)}` : ''}. O período (De/Até) não vale com uma fatura escolhida.</div>` : ''}
     <div class="rel-total">
       <span>${rel.lancamentos ?? rel.linhas.length} ${(rel.lancamentos ?? rel.linhas.length) === 1 ? 'linha' : 'linhas'} · resultado <b class="${rel.total < 0 ? 'neg' : 'pos'}">${brl(rel.total)}</b></span>
       <button class="botao" data-acao="rel-baixar" ${rel.linhas.length ? '' : 'disabled'}>Baixar planilha (CSV)</button>
