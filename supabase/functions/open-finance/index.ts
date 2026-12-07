@@ -38,7 +38,7 @@ async function usuarioDoPedido(req: Request): Promise<string | null> {
   const auth = req.headers.get('authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, {
-    headers: { Authorization: auth, apikey: Deno.env.get('SUPABASE_ANON_KEY') || '' },
+    headers: { Authorization: auth, apikey: Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey') || '' },
   });
   if (!r.ok) return null;
   const u = await r.json();
