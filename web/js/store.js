@@ -237,7 +237,7 @@ function aplicarAutomaticas() {
 }
 
 const PALAVRAS_TRANSF = /\b(PIX|TRANSF\w*|TED|DOC|PAGAMENTO|PAGTO|PGTO)\b/;
-const somarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+export const somarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const diasEntre = (a, b) => Math.abs(new Date(a) - new Date(b)) / 864e5;
 /**
  * Casa saída num banco com entrada de mesmo valor em outra conta em até 2 dias (ex.: Itaú → Nubank)
@@ -666,35 +666,48 @@ export function salarioDoMes(mes) {
 }
 
 // ---------- faturas de cartão ----------
-/** Dias de fechamento e vencimento informados por você (quando o banco não manda). */
-export const datasCartao = conta => d.config.cartoes?.[conta] || null;
-export function salvarDatasCartao(conta, { fechamento, vencimento }) {
-  const dia = v => Math.min(31, Math.max(1, Number(v) || 0)) || null;
-  d.config.cartoes = { ...(d.config.cartoes || {}), [conta]: { fechamento: dia(fechamento), vencimento: dia(vencimento) } };
-  if (!d.config.cartoes[conta].fechamento) delete d.config.cartoes[conta];
-  salvar();
-}
+/** O que o banco informou do cartão na última busca (limite, fechamento, vencimento, faturas). */
+export const infoCartao = conta => conexoes().flatMap(c => c.contas || []).find(x => x.cartao && x.nome === conta) || null;
+
 /**
- * O que se sabe do cartão: o que o banco informou na última busca (limite, fechamento, vencimento, faturas).
- * Sem o fechamento do banco, usa o dia que você informou: a fatura aberta é a que fecha no próximo dia X.
+ * Períodos de fatura que você informou, do mais antigo ao mais novo: { inicio, fim (fechamento), vencimento }.
+ * Só a primeira precisa do início; as seguintes começam no dia seguinte ao fechamento anterior.
  */
-export function infoCartao(conta) {
-  const k = conexoes().flatMap(c => c.contas || []).find(x => x.cartao && x.nome === conta) || null;
-  const c = datasCartao(conta);
-  if (k?.fechamento || !c?.fechamento) return k;
-  const hoje = hojeISO();
-  let fech = dataNoMes(hoje.slice(0, 7), c.fechamento);
-  if (fech < hoje) fech = dataNoMes(somarMes(hoje.slice(0, 7), 1), c.fechamento);
-  let venc = null;
-  if (c.vencimento) {
-    venc = dataNoMes(fech.slice(0, 7), c.vencimento);
-    if (venc <= fech) venc = dataNoMes(somarMes(fech.slice(0, 7), 1), c.vencimento);
-  }
-  return { ...(k || { nome: conta, cartao: true }), fechamento: fech, vencimento: venc, faturas: k?.faturas || [], datasManuais: true };
+export function periodosFatura(conta) {
+  const l = [...(d.config.cartoes?.[conta]?.periodos || [])].sort((a, b) => a.fim.localeCompare(b.fim));
+  return l.map((p, i) => ({ ...p, inicio: p.inicio || (i ? somarDias(l[i - 1].fim, 1) : p.fim) }));
+}
+/** Inclui ou troca (substituir = fechamento antigo) um período. Devolve o erro em texto, ou null se deu certo. */
+export function salvarPeriodoFatura(conta, { inicio = '', fim = '', vencimento = '' }, substituir = null) {
+  const outros = (d.config.cartoes?.[conta]?.periodos || []).filter(p => p.fim !== substituir);
+  if (!fim) return 'Informe a data de fechamento.';
+  if (outros.some(p => p.fim === fim)) return 'Já existe uma fatura com esse fechamento.';
+  const anterior = outros.filter(p => p.fim < fim).sort((a, b) => a.fim.localeCompare(b.fim)).at(-1);
+  const automatico = anterior ? somarDias(anterior.fim, 1) : '';
+  const ini = inicio || automatico;
+  if (!ini) return 'Informe o início da primeira fatura.';
+  if (ini > fim) return 'O início precisa ser antes do fechamento.';
+  if (vencimento && vencimento <= fim) return 'O vencimento vem depois do fechamento.';
+  const novo = { fim, ...(ini !== automatico ? { inicio: ini } : {}), ...(vencimento ? { vencimento } : {}) };
+  const cfg = d.config.cartoes?.[conta] || {};
+  d.config.cartoes = { ...(d.config.cartoes || {}), [conta]: { ...cfg, periodos: [...outros, novo].sort((a, b) => a.fim.localeCompare(b.fim)) } };
+  salvar();
+  return null;
+}
+export function removerPeriodoFatura(conta, fim) {
+  const l = [...(d.config.cartoes?.[conta]?.periodos || [])].sort((a, b) => a.fim.localeCompare(b.fim));
+  const i = l.findIndex(p => p.fim === fim);
+  if (i < 0) return;
+  // a seguinte continua começando onde começava (no dia seguinte ao fechamento que saiu)
+  if (l[i + 1] && !l[i + 1].inicio) l[i + 1] = { ...l[i + 1], inicio: somarDias(l[i].fim, 1) };
+  l.splice(i, 1);
+  d.config.cartoes = { ...d.config.cartoes, [conta]: { ...d.config.cartoes[conta], periodos: l } };
+  salvar();
 }
 
 const diaDe = iso => Number(iso.slice(8, 10));
 const dataNoMes = (mes, dia) => `${mes}-${pad(Math.min(dia, diasNoMes(mes)))}`;
+const mesSeguinteMesmoDia = iso => dataNoMes(somarMes(iso.slice(0, 7), 1), diaDe(iso));
 /** Dias entre o fechamento e o vencimento do cartão (sem a informação do banco, 7). */
 const cicloDoCartao = info => (info?.fechamento && info?.vencimento ? Math.round(diasEntre(info.vencimento, info.fechamento)) : 7);
 /** Aproxima uma data de fechamento do dia de fechamento do cartão (o banco às vezes fecha um dia antes ou depois). */
@@ -708,10 +721,16 @@ function ajustarFechamento(iso, info) {
 }
 
 /**
- * Data de fechamento da fatura em que o lançamento do cartão cai: pela fatura que o banco informou
- * ou pelo dia de fechamento do cartão. Sem informação nenhuma, o último dia do mês da compra.
+ * Data de fechamento da fatura em que o lançamento do cartão cai. Ordem: o período que você informou →
+ * a fatura que o banco informou → o dia de fechamento do banco → o último dia do mês da compra.
  */
-export function fechamentoDaFatura(t, info = infoCartao(t.conta)) {
+export function fechamentoDaFatura(t, info = infoCartao(t.conta), periodos = periodosFatura(t.conta)) {
+  if (periodos.length) {
+    const p = periodos.find(x => x.inicio <= t.data && t.data <= x.fim);
+    if (p) return p.fim;
+    const ultimo = periodos[periodos.length - 1];
+    if (t.data > ultimo.fim) return mesSeguinteMesmoDia(ultimo.fim); // fatura aberta, fechamento ainda a informar
+  }
   const f = t.faturaId && info?.faturas?.find(x => x.id === t.faturaId);
   if (f?.vencimento) return ajustarFechamento(somarDias(f.vencimento, -cicloDoCartao(info)), info);
   const mes = t.data.slice(0, 7);
@@ -725,32 +744,45 @@ export const mesDaFatura = fechamento => (diaDe(fechamento) <= 15 ? somarMes(fec
 /** Todas as faturas de um cartão, da mais nova para a mais antiga, item a item. */
 export function faturasDoCartao(conta) {
   const info = infoCartao(conta);
+  const periodos = periodosFatura(conta);
   const sinal = t => (t.tipo === 'saida' ? t.valor : -t.valor);
   const g = new Map();
   const pegar = chave => {
-    if (!g.has(chave)) g.set(chave, { conta, banco: bancoDaConta(conta), info, chave, fechamento: chave, mes: mesDaFatura(chave), itens: [], totalBanco: null, vencimento: null, aberta: false });
+    if (!g.has(chave)) g.set(chave, { conta, banco: bancoDaConta(conta), info, chave, fechamento: chave, mes: mesDaFatura(chave), itens: [], totalBanco: null, vencimento: null, aberta: false, inicio: null, manual: false, estimada: false });
     return g.get(chave);
   };
-  for (const t of d.transacoes) if (t.conta === conta) pegar(fechamentoDaFatura(t, info)).itens.push(t);
+  for (const t of d.transacoes) if (t.conta === conta) pegar(fechamentoDaFatura(t, info, periodos)).itens.push(t);
   for (const f of info?.faturas || []) {
     const x = pegar(ajustarFechamento(somarDias(f.vencimento, -cicloDoCartao(info)), info));
     x.totalBanco = f.total; x.vencimento = f.vencimento;
   }
-  if (info?.fechamento) {
+  if (info?.fechamento && !periodos.length) {
     const x = pegar(info.fechamento);
     x.aberta = true;
     x.vencimento = x.vencimento || info.vencimento;
-    if (typeof info.saldo === 'number' && x.totalBanco == null && !info.datasManuais) x.totalBanco = info.saldo;
+    if (typeof info.saldo === 'number' && x.totalBanco == null) x.totalBanco = info.saldo;
   }
-  return [...g.values()].map(x => {
+  for (const p of periodos) {
+    const x = pegar(p.fim);
+    Object.assign(x, { manual: true, inicio: p.inicio, vencimento: p.vencimento || x.vencimento });
+  }
+  if (periodos.length) {
+    const ultimo = periodos[periodos.length - 1];
+    const aberta = g.get(mesSeguinteMesmoDia(ultimo.fim));
+    if (aberta && !aberta.manual) Object.assign(aberta, { estimada: true, inicio: somarDias(ultimo.fim, 1) });
+  }
+  const hoje = hojeISO();
+  const lista = [...g.values()].sort((a, b) => b.chave.localeCompare(a.chave));
+  lista.forEach((x, i) => {
     x.itens.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
-    if (!x.vencimento && info?.fechamento) x.vencimento = somarDias(x.fechamento, cicloDoCartao(info));
-    if (!info?.fechamento) x.aberta = x.fechamento >= hojeISO();
+    if (!x.vencimento && info?.fechamento && !x.estimada) x.vencimento = somarDias(x.fechamento, cicloDoCartao(info));
+    if (!x.inicio) x.inicio = lista[i + 1] ? somarDias(lista[i + 1].fechamento, 1) : x.itens.at(-1)?.data || null;
+    if (!x.aberta) x.aberta = x.estimada || x.fechamento >= hoje;
     x.total = centavos(soma(x.itens.filter(t => t.categoria !== NAO_CONTAR), sinal));
     x.pendentes = x.itens.filter(t => t.pendente).length;
     x.totalPendentes = centavos(soma(x.itens.filter(t => t.pendente && t.categoria !== NAO_CONTAR), sinal));
-    return x;
-  }).sort((a, b) => b.chave.localeCompare(a.chave));
+  });
+  return lista;
 }
 
 /** Contas de cartão conhecidas (dos lançamentos e dos bancos conectados). */

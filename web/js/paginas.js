@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.4.2';
+const VERSAO = '2.4.3';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -316,7 +316,9 @@ export const movimentosDoMes = estado => {
 /** "Fatura de novembro · fecha 08/12 · vence 15/12 · aberta" */
 export function rotuloFatura(f) {
   const nome = nomeMes(f.mes).split(' ')[0].toLowerCase();
-  return `Fatura de ${esc(nome)} · ${f.aberta ? 'fecha' : 'fechou'} ${dataCurta(f.fechamento)}${f.vencimento ? ` · ${f.vencimento < store.hojeISO() ? 'venceu' : 'vence'} ${dataCurta(f.vencimento)}` : ''}${f.aberta ? ' · aberta' : ''}`;
+  const periodo = f.estimada ? `${dataCurta(f.inicio)} em diante · fechamento a informar`
+    : `${f.inicio ? `${dataCurta(f.inicio)} a ` : `${f.aberta ? 'fecha' : 'fechou'} `}${dataCurta(f.fechamento)}`;
+  return `Fatura de ${esc(nome)} · ${periodo}${f.vencimento ? ` · ${f.vencimento < store.hojeISO() ? 'venceu' : 'vence'} ${dataCurta(f.vencimento)}` : ''}${f.aberta ? ' · aberta' : ''}${f.manual ? ' · período seu' : ''}`;
 }
 
 function paginaFaturas(estado, abas) {
@@ -335,7 +337,7 @@ function paginaFaturas(estado, abas) {
   const cartao = f => {
     const i = f.info || {};
     const soma = f.total;
-    const semDatas = !i.fechamento;
+    const semDatas = !i.fechamento && !f.manual && !f.estimada;
     const falta = f.totalBanco != null ? Math.round((f.totalBanco - soma) * 100) / 100 : 0;
     return `<section class="fatura">
       <header class="fatura-cab">
@@ -347,11 +349,11 @@ function paginaFaturas(estado, abas) {
       <div class="fatura-acoes">
         ${f.pendentes ? `<span class="sub">${f.pendentes} ${f.pendentes === 1 ? 'compra pendente' : 'compras pendentes'} no banco (${brl(f.totalPendentes)})</span>` : '<span></span>'}
         <span class="botoes">
-          <button class="botao sec peq" data-acao="datas-cartao" data-conta="${esc(f.conta)}">Datas do cartão</button>
+          <button class="botao sec peq" data-acao="periodo-fatura" data-conta="${esc(f.conta)}" data-chave="${esc(f.chave)}">${f.manual ? 'Editar período' : 'Período da fatura'}</button>
           <button class="botao sec peq" data-acao="baixar-fatura" data-conta="${esc(f.conta)}" data-chave="${esc(f.chave)}" ${f.itens.length ? '' : 'disabled'}>Baixar planilha</button>
         </span>
       </div>
-      ${semDatas ? `<p class="nota fatura-aviso">O banco não informou o dia de fechamento deste cartão, então as faturas estão separadas por mês do calendário. Clique em <b>Datas do cartão</b> e informe o dia de fechamento e de vencimento.</p>` : ''}
+      ${semDatas ? `<p class="nota fatura-aviso">O banco não informou o fechamento deste cartão, então esta fatura está separada pelo mês do calendário. Clique em <b>Período da fatura</b> e informe o início e o fechamento.</p>` : ''}
       ${falta > 1 ? `<p class="nota fatura-aviso">O banco informa ${brl(falta)} a mais do que os itens que ele mandou. Essas compras ainda não chegaram item a item pelo Open Finance.</p>` : ''}
       <div class="lista">${filtra(f.itens).map(itemTransacao).join('')}</div>
       ${!f.itens.length ? '<div class="vazio">O banco ainda não mandou os itens desta fatura.</div>' : ''}

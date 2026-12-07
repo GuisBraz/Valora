@@ -271,17 +271,31 @@ function formRegra() {
   });
 }
 
-function formDatasCartao(conta) {
-  const c = store.datasCartao(conta) || {};
-  const banco = store.conexoes().flatMap(x => x.contas || []).find(k => k.nome === conta);
-  abrirFolha(`<h3>Datas do ${esc(conta)}</h3>
-    <p class="nota">${banco?.fechamento ? `O banco informou fechamento em ${dataCurta(banco.fechamento)}; essa informação vale mais que a sua.` : 'O banco não informou as datas deste cartão pelo Open Finance. Com o dia de fechamento, o Valora separa cada compra na fatura certa.'}</p>
+const dataLonga = iso => (iso ? iso.split('-').reverse().join('/') : '');
+
+/** Período da fatura informado à mão: início, fechamento e vencimento (vale mais que o banco). */
+function formPeriodoFatura(conta, chave) {
+  const fat = store.faturasDoCartao(conta).find(x => x.chave === chave) || null;
+  const periodos = store.periodosFatura(conta);
+  const editando = fat?.manual ? periodos.find(p => p.fim === fat.fechamento) : null;
+  const ultimo = periodos.at(-1);
+  const inicio = editando ? editando.inicio : ultimo ? store.somarDias(ultimo.fim, 1) : (fat?.inicio || '');
+  const banco = store.infoCartao(conta);
+  abrirFolha(`<h3>Período da fatura</h3>
+    <p class="nota"><b>${esc(conta)}</b>. ${editando ? 'Corrija as datas desta fatura.' : periodos.length ? 'O início já vem do fechamento anterior: informe só o fechamento (e o vencimento, se quiser).' : 'Primeira vez: informe o início e o fechamento da fatura. Nas próximas, o início vem sozinho.'}
+      As compras do início até o fechamento (inclusive) ficam nesta fatura. O vencimento é só o dia de pagar.</p>
     <div class="lado">
-      <label class="campo"><span>Fecha no dia</span><input name="fechamento" type="number" min="1" max="31" inputmode="numeric" value="${c.fechamento || ''}" placeholder="ex.: 8"></label>
-      <label class="campo"><span>Vence no dia</span><input name="vencimento" type="number" min="1" max="31" inputmode="numeric" value="${c.vencimento || ''}" placeholder="ex.: 15"></label>
+      <label class="campo"><span>Início</span><input name="inicio" type="date" value="${inicio}" ${periodos.length && !editando ? 'readonly' : ''}></label>
+      <label class="campo"><span>Fechamento</span><input name="fim" type="date" value="${editando?.fim || ''}"></label>
     </div>
-    <p class="nota">Se o fechamento varia (ex.: entre 5 e 10), use o dia mais comum. Compras feitas perto dele podem cair na fatura vizinha.</p>
-    <button class="botao largo" data-acao="salvar-datas-cartao" data-conta="${esc(conta)}">Salvar</button>`);
+    <label class="campo"><span>Vencimento (opcional)</span><input name="vencimento" type="date" value="${editando?.vencimento || ''}"></label>
+    <p class="nota" id="periodo-erro"></p>
+    <div class="botoes">
+      <button class="botao" data-acao="salvar-periodo" data-conta="${esc(conta)}" data-substituir="${esc(editando?.fim || '')}" style="flex:1">Salvar</button>
+      ${editando ? `<button class="botao perigo" data-acao="remover-periodo" data-conta="${esc(conta)}" data-fim="${esc(editando.fim)}">Excluir período</button>` : ''}
+    </div>
+    ${periodos.length ? `<h4 class="sal-titulo">Períodos informados</h4>${[...periodos].reverse().map(p => `<div class="linha-cfg"><span>${dataLonga(p.inicio)} a ${dataLonga(p.fim)}<small>${p.vencimento ? `vence ${dataLonga(p.vencimento)}` : 'sem vencimento'}</small></span></div>`).join('')}` : ''}
+    <p class="nota">O banco informou na última busca: fechamento ${banco?.fechamento ? dataLonga(banco.fechamento) : 'não informado'} · vencimento ${banco?.vencimento ? dataLonga(banco.vencimento) : 'não informado'} · ${(banco?.faturas || []).length} faturas fechadas.</p>`);
 }
 
 function formRegrasLote() {
@@ -532,11 +546,20 @@ const acoes = {
     for (const c of store.conexoes()) await buscarConexao(c.id);
   },
   'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); window.scrollTo(0, 0); },
-  'datas-cartao': el => formDatasCartao(el.dataset.conta),
-  'salvar-datas-cartao': el => {
+  'periodo-fatura': el => formPeriodoFatura(el.dataset.conta, el.dataset.chave),
+  'salvar-periodo': el => {
     const f = lerForm(folhaCorpo);
-    store.salvarDatasCartao(el.dataset.conta, { fechamento: f.fechamento, vencimento: f.vencimento });
-    fecharFolha(); aviso('Datas do cartão salvas');
+    const conta = el.dataset.conta;
+    if (!f.fim) return (folhaCorpo.querySelector('#periodo-erro').textContent = 'Informe a data de fechamento.');
+    const ini = f.inicio ? dataLonga(f.inicio) : '(dia seguinte ao fechamento anterior)';
+    if (!confirm(`Tem certeza?\n\n${conta}: fatura de ${ini} a ${dataLonga(f.fim)}${f.vencimento ? `, vencendo em ${dataLonga(f.vencimento)}` : ''}.\nAs compras desse período passam a ficar nesta fatura.`)) return;
+    const erro = store.salvarPeriodoFatura(conta, f, el.dataset.substituir || null);
+    if (erro) return (folhaCorpo.querySelector('#periodo-erro').textContent = erro);
+    fecharFolha(); aviso('Período da fatura salvo');
+  },
+  'remover-periodo': el => {
+    if (!confirm(`Tem certeza? Excluir o período que fecha em ${dataLonga(el.dataset.fim)}? As compras voltam a ser separadas pelas datas do banco ou pelo mês.`)) return;
+    store.removerPeriodoFatura(el.dataset.conta, el.dataset.fim); fecharFolha(); aviso('Período excluído');
   },
   'baixar-fatura': el => {
     const f = store.faturasDoCartao(el.dataset.conta).find(x => x.chave === el.dataset.chave);
