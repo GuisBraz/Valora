@@ -40,24 +40,42 @@ export function converter(resposta, nomeConexao) {
       valor,
       tipo,
       conta: conta ? nomeDaConta(conta, nomeConexao, contas) : nomeConexao,
+      ...(t.faturaId ? { faturaId: t.faturaId } : {}),
     });
   }
   return out;
 }
 
-/** Por conta: quantos lançamentos a Pluggy mandou, quantos pendentes (ignorados até confirmar) e de que datas. */
+const diaOuNada = v => (v ? diaBR(v) : null);
+/**
+ * Por conta: quantos lançamentos a Pluggy mandou, quantos pendentes e de que datas.
+ * Nos cartões guarda também limite, fechamento, vencimento, as faturas e os pendentes (entram só na tela da fatura).
+ */
 export function resumoContas(resposta, nomeConexao) {
   const contas = resposta.contas || [];
   return contas.map(k => {
     const ts = (resposta.transacoes || []).filter(t => t.contaId === k.id);
     const datas = ts.map(t => diaBR(t.data)).sort();
+    const cartao = k.tipo === 'CREDIT';
+    const pend = ts.filter(t => t.situacao === 'PENDING');
+    const c = k.credito || {};
     return {
       nome: nomeDaConta(k, nomeConexao, contas),
       saldo: typeof k.saldo === 'number' ? k.saldo : null,
-      cartao: k.tipo === 'CREDIT',
+      cartao,
       recebidos: ts.length,
-      pendentes: ts.filter(t => t.situacao === 'PENDING').length,
+      pendentes: pend.length,
       de: datas[0] || null, ate: datas[datas.length - 1] || null,
+      ...(cartao ? {
+        limite: typeof c.limite === 'number' ? c.limite : null,
+        disponivel: typeof c.disponivel === 'number' ? c.disponivel : null,
+        fechamento: diaOuNada(c.fechamento), vencimento: diaOuNada(c.vencimento),
+        faturas: (k.faturas || []).map(f => ({ id: f.id, vencimento: diaOuNada(f.vencimento), total: Number(f.total) || 0 })).filter(f => f.vencimento),
+        pendentes: pend.map(t => ({
+          data: diaBR(t.data), descricao: (t.descricao || 'Sem descrição').replace(/\s+/g, ' ').trim(),
+          valor: Math.abs(Number(t.valor) || 0), tipo: t.tipo === 'CREDIT' ? 'entrada' : 'saida',
+        })).filter(t => t.valor),
+      } : {}),
     };
   });
 }

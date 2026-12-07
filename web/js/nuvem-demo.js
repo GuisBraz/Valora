@@ -41,7 +41,9 @@ export function criarNuvemDemo() {
         conexao,
         contas: [
           { id: base + '-cc', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta corrente', numero: '0001', saldo: 1520.4 },
-          { id: base + '-cartao', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'Cartão', numero: '4321', saldo: -870.1 },
+          { id: base + '-cartao', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'Cartão', numero: '4321', saldo: 870.1,
+            credito: { limite: 5000, disponivel: 4129.9, fechamento: dia(-3), vencimento: dia(-10) },
+            faturas: [{ id: base + '-fat1', vencimento: dia(20), total: 1234.56 }] },
         ],
         transacoes: [
           { id: base + '-1', contaId: base + '-cc', data: dia(1), descricao: 'PIX RECEBIDO REEMBOLSO', valor: 85, tipo: 'CREDIT', situacao: 'POSTED' },

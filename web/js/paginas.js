@@ -5,20 +5,29 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.3.1';
+const VERSAO = '2.4';
 
 // ---------- peças reutilizadas ----------
+/** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
+const contaNoCaixa = t => t.categoria !== NAO_CONTAR || store.ehPagamentoFatura(t);
+const ehReserva = nome => store.dados().categorias.saida.some(c => c.reserva && c.nome === nome);
+
 function itemTransacao(t) {
-  const cor = corTema(store.corDaCategoria(t.categoria, t.tipo));
+  const fatura = store.ehPagamentoFatura(t);
+  const cor = fatura ? 'var(--marinho-2)' : corTema(store.corDaCategoria(t.categoria, t.tipo));
   const sinal = t.tipo === 'saida' ? '− ' : '+ ';
-  const tag = !t.categoria ? '<span class="tag classificar">a classificar</span>'
+  const mesRef = store.mesDoLancamento(t);
+  const tag = fatura ? '<span class="tag">fatura do cartão</span>'
+    : !t.categoria ? '<span class="tag classificar">a classificar</span>'
     : t.categoria === NAO_CONTAR ? `<span class="tag">${t.transferencia ? 'entre suas contas' : 'não conta'}</span>`
-    : t.virtual ? '<span class="tag">boleto</span>' : '';
-  return `<button class="item ${t.categoria === NAO_CONTAR ? 'riscado' : ''}" data-acao="editar-transacao" data-id="${esc(t.id)}">
-    <span class="item-icone" style="background:${cor}">${esc(iniciais(nomeCat(t.categoria)))}</span>
+    : t.virtual ? '<span class="tag">boleto</span>'
+    : mesRef !== t.data.slice(0, 7) ? `<span class="tag">${store.parteSalario(t) === 'adiantamento' ? 'adiantamento · ' : ''}entra em ${esc(mesCurto(mesRef).toLowerCase())}</span>`
+    : ehReserva(t.categoria) ? '<span class="tag">investimento</span>' : '';
+  return `<button class="item ${!contaNoCaixa(t) ? 'riscado' : ''}" data-acao="editar-transacao" data-id="${esc(t.id)}">
+    <span class="item-icone" style="background:${cor}">${fatura ? 'FA' : esc(iniciais(nomeCat(t.categoria)))}</span>
     <span class="item-meio">
       <span class="item-desc">${esc(t.descricao)}</span>
-      <span class="item-sub">${esc(nomeCat(t.categoria))} · ${esc(t.conta || '')} · ${dataCurta(t.data)}${tag}</span>
+      <span class="item-sub">${fatura ? 'Pagamento de fatura' : esc(nomeCat(t.categoria))} · ${esc(t.conta || '')} · ${dataCurta(t.data)}${tag}</span>
     </span>
     <span class="item-valor ${t.tipo === 'entrada' ? 'pos' : ''}">${sinal}${brl(t.valor)}</span>
   </button>`;
@@ -199,54 +208,60 @@ function fatiasRosca(r) {
 }
 
 // ---------- Entradas e saídas ----------
-export function movimentos(estado) {
-  const r = store.resumo(estado.mes);
-  const f = estado.mov;
-  const todos = movimentosDoMes(estado);
-  const ref = Math.max(r.entradas, r.saidas + r.aPagar, 1);
+const ABAS_MOV = { todos: 'Todas', entrada: 'Entradas', saida: 'Saídas', fatura: 'Faturas' };
+const FATURA_CAT = '__fatura';
 
+/** Barras "de onde veio / para onde foi" com o que aparece na lista do mês (pagamento de fatura num grupo só). */
+function barrasDoMes(lista, tipo) {
+  const g = new Map();
+  for (const t of lista.filter(x => x.tipo === tipo && contaNoCaixa(x))) {
+    const fatura = store.ehPagamentoFatura(t);
+    const k = fatura ? FATURA_CAT : t.categoria;
+    const x = g.get(k) || { nome: k, rotulo: fatura ? 'Fatura do cartão' : nomeCat(t.categoria), cor: fatura ? 'var(--marinho-2)' : t.categoria ? corTema(store.corDaCategoria(t.categoria, tipo)) : 'var(--amarelo)', valor: 0 };
+    x.valor += t.valor; g.set(k, x);
+  }
+  const itens = [...g.values()].sort((a, b) => b.valor - a.valor);
+  const total = itens.reduce((s, x) => s + x.valor, 0);
+  return itens.map(c => `
+    <button class="cat-linha" data-acao="filtrar" data-tipo="${tipo}" data-cat="${esc(c.nome)}">
+      <span class="cat-topo"><span class="cat-nome"><span class="bolinha" style="background:${c.cor}"></span>${esc(c.rotulo)}</span><span class="cat-valor">${brl(c.valor)}</span></span>
+      <span class="barra"><i style="width:${(c.valor / Math.max(1, total)) * 100}%;background:${c.cor}"></i></span>
+      <span class="cat-info">${pct(c.valor / Math.max(1, total))}</span>
+    </button>`).join('') || '<div class="nota">Nada neste mês.</div>';
+}
+
+export function movimentos(estado) {
+  const f = estado.mov;
+  const abas = `<div class="seg">${Object.entries(ABAS_MOV).map(([t, nome]) => `<button class="${f.tipo === t ? 'ativo' : ''}" data-acao="tipo-mov" data-tipo="${t}">${nome}</button>`).join('')}</div>`;
+  if (f.tipo === 'fatura') return paginaFaturas(estado, abas);
+
+  const todos = movimentosDoMes(estado);
+  const doMes = todos.filter(t => t._mes === estado.mes);
+  const r = store.resumo(estado.mes);
   const cats = f.tipo === 'entrada' ? r.categoriasEntrada : f.tipo === 'saida' ? r.categoriasSaida : [];
-  const ignorados = todos.filter(t => t.categoria === NAO_CONTAR).length;
+  const ignorados = todos.filter(t => !contaNoCaixa(t)).length;
+  const faturas = todos.filter(t => store.ehPagamentoFatura(t));
   const chips = f.tipo === 'todos' ? '' : `<div class="chips">
     <button class="chip ${f.cat == null ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="__todas">Todas</button>
-    ${cats.map(c => ({ ...c, tot: todos.filter(t => t.categoria === c.nome).reduce((s, t) => s + t.valor, 0) })).filter(c => c.tot).map(c => `<button class="chip ${f.cat === c.nome ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="${esc(c.nome)}"><i style="background:${c.nome ? corTema(c.cor) : 'var(--amarelo)'}"></i>${esc(nomeCat(c.nome))} <b>${brl(c.tot)}</b></button>`).join('')}
+    ${cats.map(c => ({ ...c, tot: todos.filter(t => t.categoria === c.nome && contaNoCaixa(t) && !store.ehPagamentoFatura(t)).reduce((s, t) => s + t.valor, 0) })).filter(c => c.tot).map(c => `<button class="chip ${f.cat === c.nome ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="${esc(c.nome)}"><i style="background:${c.nome ? corTema(c.cor) : 'var(--amarelo)'}"></i>${esc(nomeCat(c.nome))} <b>${brl(c.tot)}</b></button>`).join('')}
+    ${f.tipo === 'saida' && faturas.length ? `<button class="chip ${f.cat === FATURA_CAT ? 'ativo' : ''}" data-acao="filtrar" data-tipo="saida" data-cat="${FATURA_CAT}"><i style="background:var(--marinho-2)"></i>Fatura do cartão <b>${brl(faturas.reduce((s, t) => s + t.valor, 0))}</b></button>` : ''}
     ${ignorados ? `<button class="chip ${f.cat === NAO_CONTAR ? 'ativo' : ''}" data-acao="filtrar" data-tipo="${f.tipo}" data-cat="${esc(NAO_CONTAR)}">Não contam ${ignorados}</button>` : ''}
   </div>`;
 
-  const barras = (lista, total, tipo) => lista.filter(c => c.gasto).sort((a, b) => b.gasto - a.gasto).map(c => `
-    <button class="cat-linha" data-acao="filtrar" data-tipo="${tipo}" data-cat="${esc(c.nome)}">
-      <span class="cat-topo"><span class="cat-nome"><span class="bolinha" style="background:${c.nome ? corTema(c.cor) : 'var(--amarelo)'}"></span>${esc(nomeCat(c.nome))}</span><span class="cat-valor">${brl(c.gasto)}</span></span>
-      <span class="barra"><i style="width:${(c.gasto / Math.max(1, total)) * 100}%;background:${c.nome ? corTema(c.cor) : 'var(--amarelo)'}"></i></span>
-      <span class="cat-info">${pct(c.gasto / Math.max(1, total))}</span>
-    </button>`).join('') || '<div class="nota">Nada neste mês.</div>';
-
   return `
-  <section class="cartao comparativo">
-    <div class="comp-linha"><span><i class="leg s1"></i>Ganhei</span><b class="pos">${brl(r.entradas)}</b>
-      <span class="barra larga" data-tip="${esc(`<b>Entradas</b><span>${brl(r.entradas)}</span>`)}"><i class="s1" style="width:${(r.entradas / ref) * 100}%"></i></span></div>
-    <div class="comp-linha"><span><i class="leg s2"></i>Gastei</span><b>${brl(r.saidas)}</b>
-      <span class="barra larga" data-tip="${esc(`<b>Saídas</b><span>${brl(r.saidas)} feitas</span><span>${brl(r.aPagar)} em boletos a pagar</span>`)}"><i class="s2" style="width:${(r.saidas / ref) * 100}%"></i>${r.aPagar ? `<i class="previsto" style="width:${(r.aPagar / ref) * 100}%"></i>` : ''}</span></div>
-    <div class="comp-rodape">
-      <span>Saldo do mês <b class="${r.saldo < 0 ? 'neg' : 'pos'}">${brl(r.saldo)}</b></span>
-      <span>Gasto ${r.entradas ? `${pct(r.saidas / r.entradas)} do que entrou` : '—'}</span>
-      ${r.aPagar ? `<span><i class="leg hachura"></i>${brl(r.aPagar)} a pagar</span>` : ''}
-    </div>
-  </section>
-
   <div class="grade-mov">
     <div>
       <div class="filtros-mov">
-        <div class="seg">
-          ${['todos', 'entrada', 'saida'].map(t => `<button class="${f.tipo === t ? 'ativo' : ''}" data-acao="tipo-mov" data-tipo="${t}">${{ todos: 'Todas', entrada: 'Entradas', saida: 'Saídas' }[t]}</button>`).join('')}
-        </div>
+        ${abas}
         <input class="busca" type="search" id="busca-mov" placeholder="Buscar descrição…" value="${esc(f.busca)}" aria-label="Buscar">
       </div>
       ${chips}
+      <p class="nota nota-mov">Aqui fica o que entra e sai das contas: Pix, boletos e o pagamento da fatura. As compras do cartão ficam em <button class="link" data-acao="tipo-mov" data-tipo="fatura">Faturas</button>, item a item.</p>
       <div id="mov-lista">${listaMovimentos(todos, f)}</div>
     </div>
     <aside class="lado-mov">
-      <section class="cartao"><h2>De onde veio</h2>${barras(r.categoriasEntrada, r.entradas, 'entrada')}</section>
-      <section class="cartao"><h2>Para onde foi</h2>${barras(r.categoriasSaida, r.saidas, 'saida')}</section>
+      <section class="cartao"><h2>De onde veio</h2><p class="nota">${esc(nomeMes(estado.mes))}</p>${barrasDoMes(doMes, 'entrada')}</section>
+      <section class="cartao"><h2>Para onde foi</h2><p class="nota">${esc(nomeMes(estado.mes))}</p>${barrasDoMes(doMes, 'saida')}</section>
     </aside>
   </div>`;
 }
@@ -254,16 +269,19 @@ export function movimentos(estado) {
 export const MESES_MOV = 3;
 /** Lista em blocos por mês (o escolhido e os 2 anteriores), cada mês com seu cabeçalho e totais. */
 export function listaMovimentos(todos, f) {
+  if (f.tipo === 'fatura') return '';
   const busca = store.normalizar(f.busca);
-  let lista = f.cat == null ? todos : todos.filter(t => t.categoria === f.cat);
+  let lista = f.cat == null ? todos
+    : f.cat === FATURA_CAT ? todos.filter(t => store.ehPagamentoFatura(t))
+    : f.cat === NAO_CONTAR ? todos.filter(t => !contaNoCaixa(t))
+    : todos.filter(t => t.categoria === f.cat && !store.ehPagamentoFatura(t));
   if (busca) lista = lista.filter(t => store.normalizar(t.descricao).includes(busca) || store.normalizar(t.categoria).includes(busca));
   const meses = [...new Set(todos.map(t => t._mes))];
   if (!lista.length) return '<div class="vazio">Nenhum lançamento encontrado nestes meses.</div>';
-  const conta = t => t.categoria !== NAO_CONTAR;
   return meses.map(mes => {
     const doMes = lista.filter(t => t._mes === mes);
-    const ent = doMes.filter(t => conta(t) && t.tipo === 'entrada').reduce((s, t) => s + t.valor, 0);
-    const sai = doMes.filter(t => conta(t) && t.tipo === 'saida').reduce((s, t) => s + t.valor, 0);
+    const ent = doMes.filter(t => contaNoCaixa(t) && t.tipo === 'entrada').reduce((s, t) => s + t.valor, 0);
+    const sai = doMes.filter(t => contaNoCaixa(t) && t.tipo === 'saida').reduce((s, t) => s + t.valor, 0);
     const porDia = new Map();
     doMes.forEach(t => { if (!porDia.has(t.data)) porDia.set(t.data, []); porDia.get(t.data).push(t); });
     return `<section class="bloco-mes">
@@ -276,19 +294,90 @@ export function listaMovimentos(todos, f) {
         </div>
       </header>
       ${doMes.length ? [...porDia].map(([dia, itens]) => {
-        const saldoDia = itens.reduce((s, t) => s + (!conta(t) ? 0 : t.tipo === 'entrada' ? t.valor : -t.valor), 0);
+        const saldoDia = itens.reduce((s, t) => s + (!contaNoCaixa(t) ? 0 : t.tipo === 'entrada' ? t.valor : -t.valor), 0);
         return `<div class="dia"><span>${diaLongo(dia)}</span><span class="${saldoDia < 0 ? '' : 'pos'}">${saldoDia < 0 ? '− ' : '+ '}${brl(Math.abs(saldoDia))}</span></div>
         <div class="lista">${itens.map(itemTransacao).join('')}</div>`;
       }).join('') : '<div class="vazio">Nada neste mês com esse filtro.</div>'}
     </section>`;
   }).join('');
 }
+/** Lançamentos das contas (sem as compras do cartão) do mês escolhido e dos 2 anteriores. */
 export const movimentosDoMes = estado => {
-  const tipos = estado.mov.tipo === 'todos' ? ['entrada', 'saida'] : [estado.mov.tipo];
+  const tipos = estado.mov.tipo === 'entrada' || estado.mov.tipo === 'saida' ? [estado.mov.tipo] : ['entrada', 'saida'];
+  // os blocos seguem o mês em que o lançamento conta; dentro do bloco, os dias ficam em ordem
   return Array.from({ length: MESES_MOV }, (_, i) => store.somarMes(estado.mes, -i)).flatMap(mes =>
-    tipos.flatMap(t => store.lancamentos(mes, t)).map(t => ({ ...t, _mes: mes }))
+    tipos.flatMap(t => store.lancamentos(mes, t)).filter(t => !store.ehCartao(t.conta)).map(t => ({ ...t, _mes: mes }))
       .sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor));
 };
+
+// ---------- Faturas do cartão (dentro de Entradas e saídas) ----------
+function itemPendente(p) {
+  return `<div class="item pendente">
+    <span class="item-icone" style="background:var(--linha);color:var(--sub)">…</span>
+    <span class="item-meio"><span class="item-desc">${esc(p.descricao)}</span><span class="item-sub">${dataCurta(p.data)}<span class="tag">pendente no banco</span></span></span>
+    <span class="item-valor">${p.tipo === 'saida' ? '− ' : '+ '}${brl(p.valor)}</span>
+  </div>`;
+}
+
+function paginaFaturas(estado, abas) {
+  const faturas = store.faturasDoMes(estado.mes);
+  const busca = store.normalizar(estado.mov.busca);
+  const filtra = l => (busca ? l.filter(t => store.normalizar(t.descricao).includes(busca)) : l);
+  // categorias das compras das faturas do mês
+  const g = new Map();
+  for (const t of faturas.flatMap(f => f.itens).filter(t => t.tipo === 'saida' && t.categoria !== NAO_CONTAR)) {
+    const x = g.get(t.categoria) || { nome: t.categoria, valor: 0 };
+    x.valor += t.valor; g.set(t.categoria, x);
+  }
+  const cats = [...g.values()].sort((a, b) => b.valor - a.valor);
+  const totalCats = cats.reduce((s, c) => s + c.valor, 0);
+
+  const cartao = f => {
+    const i = f.info || {};
+    const soma = f.total + f.totalPendentes;
+    const falta = f.totalBanco != null ? Math.round((f.totalBanco - soma) * 100) / 100 : 0;
+    return `<section class="fatura">
+      <header class="fatura-cab">
+        <div><h3>${esc(f.conta)}</h3><small>${f.vencimento ? `vence ${dataCurta(f.vencimento)}` : `vence em ${esc(nomeMes(estado.mes).toLowerCase())}`}${i.fechamento && f.aberta ? ` · fecha ${dataCurta(i.fechamento)}` : ''}${f.aberta ? ' · fatura aberta' : ''}</small></div>
+        <div class="fatura-total"><span>Itens</span><b>${brl(soma)}</b></div>
+        ${f.totalBanco != null ? `<div class="fatura-total"><span>${f.aberta ? 'Banco informa agora' : 'Fatura no banco'}</span><b>${brl(f.totalBanco)}</b></div>` : ''}
+        ${i.limite != null ? `<div class="fatura-total"><span>Limite</span><b>${brl(i.limite)}</b>${i.disponivel != null ? `<small>${brl(i.disponivel)} livre</small>` : ''}</div>` : ''}
+      </header>
+      ${falta > 1 ? `<p class="nota fatura-aviso">O banco informa ${brl(falta)} a mais do que os itens que ele mandou. Essas compras ainda não chegaram item a item pelo Open Finance.</p>` : ''}
+      <div class="lista">${filtra(f.itens).map(itemTransacao).join('')}${filtra(f.pendentes).map(itemPendente).join('')}</div>
+      ${!f.itens.length && !f.pendentes.length ? '<div class="vazio">O banco ainda não mandou os itens desta fatura.</div>' : ''}
+    </section>`;
+  };
+
+  return `
+  <div class="grade-mov">
+    <div>
+      <div class="filtros-mov">
+        ${abas}
+        <input class="busca" type="search" id="busca-mov" placeholder="Buscar na fatura…" value="${esc(estado.mov.busca)}" aria-label="Buscar">
+      </div>
+      <p class="nota nota-mov">Faturas que vencem em <b>${esc(nomeMes(estado.mes).toLowerCase())}</b>. Cada compra entra em Custos pela própria categoria; o pagamento da fatura só aparece em Saídas.</p>
+      <div id="mov-lista">${faturas.length ? faturas.map(cartao).join('') : '<div class="vazio">Nenhuma fatura de cartão vence neste mês.</div>'}</div>
+    </div>
+    <aside class="lado-mov">
+      <section class="cartao"><h2>Por categoria</h2>
+        ${cats.map(c => `<div class="cat-linha">
+          <span class="cat-topo"><span class="cat-nome"><span class="bolinha" style="background:${c.nome ? corTema(store.corDaCategoria(c.nome, 'saida')) : 'var(--amarelo)'}"></span>${esc(nomeCat(c.nome))}</span><span class="cat-valor">${brl(c.valor)}</span></span>
+          <span class="barra"><i style="width:${(c.valor / Math.max(1, totalCats)) * 100}%;background:${c.nome ? corTema(store.corDaCategoria(c.nome, 'saida')) : 'var(--amarelo)'}"></i></span>
+          <span class="cat-info">${pct(c.valor / Math.max(1, totalCats))}</span>
+        </div>`).join('') || '<div class="nota">Sem compras nas faturas deste mês.</div>'}
+      </section>
+    </aside>
+  </div>`;
+}
+
+/** Só a lista (para a busca não perder o foco do campo). */
+export function listaAtual(estado) {
+  if (estado.mov.tipo !== 'fatura') return listaMovimentos(movimentosDoMes(estado), estado.mov);
+  const tmp = document.createElement('div');
+  tmp.innerHTML = paginaFaturas(estado, '');
+  return tmp.querySelector('#mov-lista').innerHTML;
+}
 
 // ---------- Custos por categoria ----------
 export function custos(estado) {
@@ -296,9 +385,11 @@ export function custos(estado) {
   const d = store.dados();
   const cats = r.categoriasSaida.filter(c => c.nome);
   const semCat = r.categoriasSaida.find(c => !c.nome);
-  const estimado = cats.reduce((s, c) => s + (c.orcamento || 0), 0);
-  const real = cats.reduce((s, c) => s + c.gasto, 0) + (semCat?.gasto || 0);
-  const previsto = cats.reduce((s, c) => s + c.previsto, 0);
+  // a reserva (aplicações) é dinheiro guardado, não custo: fica fora dos totais
+  const custo = cats.filter(c => !c.reserva);
+  const estimado = custo.reduce((s, c) => s + (c.orcamento || 0), 0);
+  const real = custo.reduce((s, c) => s + c.gasto, 0) + (semCat?.gasto || 0);
+  const previsto = custo.reduce((s, c) => s + c.previsto, 0);
   const restante = estimado - real - previsto;
   const temReserva = d.categorias.saida.some(c => c.reserva);
 
@@ -331,6 +422,7 @@ export function custos(estado) {
       <small>${r.diasRestantes ? `${r.diasRestantes} ${r.diasRestantes === 1 ? 'dia restante' : 'dias restantes'}` : ''}</small></div>
   </div>
   <div class="legenda custos-leg"><span><i class="leg ritmo-ic"></i>ritmo do mês (quanto já deveria ter ido até hoje)</span><span><i class="leg hachura"></i>boletos a pagar</span><span>Clique numa categoria para mudar o valor estimado</span></div>
+  <p class="nota">Compras do cartão entram pela própria categoria; o pagamento da fatura não entra (senão contaria duas vezes). Aplicações vão para a reserva e não somam no gasto. O que nenhuma regra pegar vai para Outros.</p>
   <div class="tabela-custos" role="table">
     <div class="tc-cab" role="row"><span>Categoria</span><span class="tc-num">Estimado</span><span class="tc-num">Gasto real</span><span class="tc-num tc-apagar">A pagar</span><span class="tc-num">Restante</span><span>Progresso</span><span>Situação</span></div>
     ${cats.map(linha).join('')}
@@ -470,10 +562,11 @@ function linhaConexao(c, estado) {
 // ---------- Relatórios ----------
 export function relatorios(estado) {
   const f = estado.rel;
-  const contas = store.contasDisponiveis();
+  const bancos = store.bancosDisponiveis();
   const rel = store.relatorio(f);
-  const mostrar = rel.linhas.slice(0, 60);
-  const fmt = (v, i) => (rel.numericas.includes(i) ? `<span class="${v < 0 ? '' : 'pos'}">${brl(v)}</span>` : i === 0 && rel.colunas[0] === 'Data' ? dataCurta(v) : rel.colunas[i] === 'Mês' ? esc(nomeMes(v)) : esc(v));
+  const mostrar = rel.linhas.slice(0, 80);
+  const destaque = new Set(rel.destaques || []);
+  const fmt = (v, i) => (rel.numericas.includes(i) ? `<span class="${v < 0 ? '' : 'pos'}">${brl(v)}</span>` : rel.colunas[i] === 'Data' && v ? dataCurta(v) : rel.colunas[i] === 'Mês' ? esc(nomeMes(v)) : esc(v));
   return `
   <section class="cartao">
     <div class="cartao-topo"><h2>Planilha personalizada</h2></div>
@@ -490,23 +583,23 @@ export function relatorios(estado) {
         ${[['todos', 'Entradas e saídas'], ['entrada', 'Só entradas'], ['saida', 'Só saídas']].map(([v, t]) => `<option value="${v}" ${f.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}
       </select></label>
       <label class="campo"><span>Formato</span><select name="agrupar">
-        ${[['detalhado', 'Um lançamento por linha'], ['categoria', 'Total por categoria'], ['mes', 'Total por mês'], ['conta', 'Fatura/extrato por conta e mês']].map(([v, t]) => `<option value="${v}" ${f.agrupar === v ? 'selected' : ''}>${t}</option>`).join('')}
+        ${[['detalhado', 'Um lançamento por linha'], ['categoria', 'Total por categoria'], ['mes', 'Total por mês'], ['conta', 'Extrato por banco, conta e mês']].map(([v, t]) => `<option value="${v}" ${f.agrupar === v ? 'selected' : ''}>${t}</option>`).join('')}
       </select></label>
     </div>
-    <div class="campo"><span class="rotulo-campo">Contas</span>
+    <div class="campo"><span class="rotulo-campo">Bancos (conta, poupança e cartão juntos)</span>
       <div class="chips solta">
-        <button class="chip ${!f.contas.length ? 'ativo' : ''}" data-acao="rel-conta" data-conta="">Todas</button>
-        ${contas.map(c => `<button class="chip ${f.contas.includes(c) ? 'ativo' : ''}" data-acao="rel-conta" data-conta="${esc(c)}">${esc(c)}</button>`).join('')}
+        <button class="chip ${!f.bancos.length ? 'ativo' : ''}" data-acao="rel-banco" data-banco="">Todos</button>
+        ${bancos.map(b => `<button class="chip ${f.bancos.includes(b) ? 'ativo' : ''}" data-acao="rel-banco" data-banco="${esc(b)}">${esc(b)}</button>`).join('')}
       </div>
     </div>
     <label class="check"><input type="checkbox" name="incluirNaoContar" form="form-rel" ${f.incluirNaoContar ? 'checked' : ''} id="rel-naocontar"><span>Incluir movimentos marcados como “Não contar” (pagamento de fatura, transferências)</span></label>
     <div class="rel-total">
-      <span>${rel.linhas.length} ${rel.linhas.length === 1 ? 'linha' : 'linhas'} · resultado <b class="${rel.total < 0 ? 'neg' : 'pos'}">${brl(rel.total)}</b></span>
+      <span>${rel.lancamentos ?? rel.linhas.length} ${(rel.lancamentos ?? rel.linhas.length) === 1 ? 'linha' : 'linhas'} · resultado <b class="${rel.total < 0 ? 'neg' : 'pos'}">${brl(rel.total)}</b></span>
       <button class="botao" data-acao="rel-baixar" ${rel.linhas.length ? '' : 'disabled'}>Baixar planilha (CSV)</button>
     </div>
     ${rel.linhas.length ? `<div class="tabela-rolagem"><table class="tabela">
       <thead><tr>${rel.colunas.map((c, i) => `<th class="${rel.numericas.includes(i) ? 'num' : ''}">${esc(c)}</th>`).join('')}</tr></thead>
-      <tbody>${mostrar.map(l => `<tr>${l.map((v, i) => `<td class="${rel.numericas.includes(i) ? 'num' : ''}">${fmt(v, i)}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tbody>${mostrar.map((l, li) => `<tr class="${destaque.has(li) ? 'subtotal' : ''}">${l.map((v, i) => `<td class="${rel.numericas.includes(i) ? 'num' : ''}">${fmt(v, i)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>${rel.linhas.length > mostrar.length ? `<p class="nota">Mostrando ${mostrar.length} de ${rel.linhas.length} linhas. A planilha baixada tem tudo.</p>` : ''}` : '<div class="vazio">Nada nesse filtro.</div>'}
     <p class="nota">O CSV abre no Excel e no Google Planilhas (separador “;”, vírgula nos centavos). Ele sai do Valora sem criptografia: guarde em local seguro.</p>
   </section>
@@ -522,12 +615,19 @@ export function relatorios(estado) {
 }
 
 // ---------- Configurações ----------
+export const ABAS_CONFIG = { conta: 'Conta', mes: 'Meu mês', categorias: 'Categorias', regras: 'Regras', sobre: 'Sobre' };
+
 export function config(estado, sessao) {
   const d = store.dados();
+  const aba = ABAS_CONFIG[estado.cfgAba] ? estado.cfgAba : 'conta';
   const demo = sessao?.nuvem.demonstracao;
   const descTipo = { entrada: 'entradas', saida: 'saídas', ambos: 'entradas e saídas' };
-  return `
-  <div class="grade-config">
+  const abas = `<nav class="abas-cfg" aria-label="Páginas de configurações">${Object.entries(ABAS_CONFIG).map(([k, nome]) =>
+    `<button class="${k === aba ? 'ativa' : ''}" data-acao="aba-config" data-aba="${k}" ${k === aba ? 'aria-current="page"' : ''}>${nome}</button>`).join('')}</nav>`;
+  const linhaCat = tipo => c => `<div class="linha-cfg"><span class="cat-nome"><span class="bolinha" style="background:${corTema(c.cor)}"></span>${esc(c.nome)}${tipo === 'saida' ? `<small class="sub">${c.reserva ? `reserva · ${c.percentualSalario || 0}% do salário` : c.orcamento ? `estimado ${brl(c.orcamento)}` : ''}</small>` : ''}</span><button class="botao sec peq" data-acao="editar-categoria" data-tipo="${tipo}" data-nome="${esc(c.nome)}">Editar</button></div>`;
+
+  const paginas = {
+    conta: `
   <section class="cartao">
     <h2>Conta ${demo ? '<span class="selo">demonstração</span>' : ''}</h2>
     <div class="linha-cfg"><span>Nome<small>Usado na saudação</small></span><button class="botao sec peq" data-acao="editar-config">${esc(d.config.nome || 'Definir')}</button></div>
@@ -538,29 +638,6 @@ export function config(estado, sessao) {
       <button class="botao perigo" data-acao="sair">Sair</button>
     </div>
   </section>
-
-  <section class="cartao">
-    <h2>Meu mês</h2>
-    <div class="linha-cfg"><span>Salário<small>${(() => { const sc = store.salarioCfg(); return sc.adiantamento || sc.liquido ? `${sc.adiantamento ? `adiantamento ${brl(sc.adiantamento)} (dia ${sc.diaAdiantamento}) + ` : ''}líquido ${brl(sc.liquido)} (dia ${sc.diaPagamento})${sc.texto ? ` · “${esc(sc.texto)}”${sc.conta ? ` no ${esc(sc.conta)}` : ''}` : ''}` : 'Conta como “a receber” até cair e é a base da reserva de emergência'; })()}</small></span><button class="botao sec peq" data-acao="editar-salario">${brl(store.salarioEsperado())}</button></div>
-    <div class="linha-cfg"><span>Transferências entre minhas contas<small>${d.config.titular ? 'Lançamentos que citam você e pares entre seus bancos não contam' : 'Informe seu nome para não contar Pix e transferências entre seus bancos'}</small></span><button class="botao sec peq" data-acao="editar-titular">${d.config.titular ? 'Ativo' : 'Configurar'}</button></div>
-    <div class="linha-cfg"><span>Categorias de saída e valores estimados<small>Ficam em Custos por categoria</small></span><button class="botao sec peq" data-pagina="custos">Abrir</button></div>
-  </section>
-
-  <section class="cartao">
-    <h2>Categorias de entrada <button class="link" data-acao="nova-categoria" data-tipo="entrada">+ Nova</button></h2>
-    ${d.categorias.entrada.map(c => `<div class="linha-cfg"><span class="cat-nome"><span class="bolinha" style="background:${corTema(c.cor)}"></span>${esc(c.nome)}</span><button class="botao sec peq" data-acao="editar-categoria" data-tipo="entrada" data-nome="${esc(c.nome)}">Editar</button></div>`).join('')}
-  </section>
-
-  <section class="cartao">
-    <h2>Regras de categoria <button class="link" data-acao="nova-regra">+ Nova</button></h2>
-    <p class="nota">Sem IA: se a descrição contém o texto, o lançamento vai para a categoria. A primeira regra que bater vale.</p>
-    <div class="regras">${d.regras.map(r => `<div class="linha-cfg">
-      <span><span><b>${esc(r.texto)}</b> → ${esc(r.categoria)}</span><small>${descTipo[r.tipo]}${r.conta ? ` · só ${esc(r.conta)}` : ''}</small></span>
-      <button class="botao perigo peq" data-acao="remover-regra" data-id="${esc(r.id)}">Excluir</button>
-    </div>`).join('')}</div>
-    <div class="botoes"><button class="botao sec" data-acao="reaplicar-regras">Reaplicar regras em tudo</button><button class="botao sec" data-acao="usar-sugeridas">Incluir categorias e regras sugeridas</button></div>
-  </section>
-
   <section class="cartao">
     <h2>Dados</h2>
     <p class="nota">Tudo fica salvo na nuvem, cifrado. Planilhas e backups baixados ficam abertos no aparelho.</p>
@@ -569,15 +646,57 @@ export function config(estado, sessao) {
       ${store.temExemplo() ? '<button class="botao sec" data-acao="remover-exemplo">Remover dados de exemplo</button>' : '<button class="botao sec" data-acao="exemplo">Dados de exemplo</button>'}
       <button class="botao perigo" data-acao="apagar-tudo">Apagar tudo</button>
     </div>
+  </section>`,
+    mes: `
+  <section class="cartao">
+    <h2>Meu mês</h2>
+    <div class="linha-cfg"><span>Salário<small>${(() => { const sc = store.salarioCfg(); return sc.adiantamento || sc.liquido ? `${sc.adiantamento ? `adiantamento ${brl(sc.adiantamento)} (dia ${sc.diaAdiantamento}, conta no mês seguinte) + ` : ''}líquido ${brl(sc.liquido)} (dia ${sc.diaPagamento})${sc.texto ? ` · “${esc(sc.texto)}”${sc.conta ? ` no ${esc(sc.conta)}` : ''}` : ''}` : 'Conta como “a receber” até cair e é a base da reserva de emergência'; })()}</small></span><button class="botao sec peq" data-acao="editar-salario">${brl(store.salarioEsperado())}</button></div>
+    <div class="linha-cfg"><span>Transferências entre minhas contas<small>${d.config.titular ? 'Lançamentos que citam você e pares entre seus bancos não contam' : 'Informe seu nome para não contar Pix e transferências entre seus bancos'}</small></span><button class="botao sec peq" data-acao="editar-titular">${d.config.titular ? 'Ativo' : 'Configurar'}</button></div>
+    <div class="linha-cfg"><span>Valores estimados por categoria<small>Ficam em Custos por categoria</small></span><button class="botao sec peq" data-pagina="custos">Abrir</button></div>
+  </section>`,
+    categorias: `
+  <section class="cartao">
+    <h2>Categorias de saída <button class="link" data-acao="nova-categoria" data-tipo="saida">+ Nova</button></h2>
+    ${d.categorias.saida.map(linhaCat('saida')).join('')}
   </section>
-
+  <section class="cartao">
+    <h2>Categorias de entrada <button class="link" data-acao="nova-categoria" data-tipo="entrada">+ Nova</button></h2>
+    ${d.categorias.entrada.map(linhaCat('entrada')).join('')}
+  </section>`,
+    regras: `
+  <section class="cartao">
+    <h2>Regras de categoria <button class="link" data-acao="nova-regra">+ Nova</button></h2>
+    <p class="nota">Sem IA: se a descrição contém o texto, o lançamento vai para a categoria. A primeira regra que bater vale.</p>
+    <div class="regras">${d.regras.map(r => `<div class="linha-cfg">
+      <span><span><b>${esc(r.texto)}</b> → ${esc(r.categoria)}</span><small>${descTipo[r.tipo]}${r.conta ? ` · só ${esc(r.conta)}` : ''}</small></span>
+      <button class="botao perigo peq" data-acao="remover-regra" data-id="${esc(r.id)}">Excluir</button>
+    </div>`).join('') || '<div class="nota">Nenhuma regra ainda.</div>'}</div>
+    <div class="botoes">
+      <button class="botao sec" data-acao="regras-lote">Colar várias regras</button>
+      <button class="botao sec" data-acao="reaplicar-regras">Reaplicar regras em tudo</button>
+      <button class="botao sec" data-acao="usar-sugeridas">Incluir categorias e regras sugeridas</button>
+    </div>
+  </section>
+  <section class="cartao">
+    <h2>Regras fixas do Valora</h2>
+    <p class="nota">Valem para todo mundo, nesta ordem, junto com as suas:</p>
+    <div class="linha-cfg"><span>1. Salário<small>texto e banco configurados em Meu mês</small></span></div>
+    <div class="linha-cfg"><span>2. Transferências entre suas contas<small>não contam</small></span></div>
+    <div class="linha-cfg"><span>3. Pagamento de fatura<small>aparece em Saídas, mas fica fora dos custos</small></span></div>
+    <div class="linha-cfg"><span>4. Combustível, posto, Shell, Ipiranga…<small>Gasolina (se existir a categoria)</small></span></div>
+    <div class="linha-cfg"><span>5. Suas regras<small>as que você criou</small></span></div>
+    <div class="linha-cfg"><span>6. Aplicação, RDB, CDB…<small>Reserva de emergência (investimento, não é custo)</small></span></div>
+    <div class="linha-cfg"><span>7. Nenhuma bateu<small>Outros (saídas) e Outras entradas</small></span></div>
+  </section>`,
+    sobre: `
   <section class="cartao">
     <h2>Sobre</h2>
     <div class="linha-cfg"><span>Valora<small>Versão ${VERSAO} · controle financeiro sem IA</small></span></div>
     <div class="linha-cfg"><span>Privacidade<small>Seus dados são cifrados no aparelho (AES-256-GCM, chave derivada da senha com PBKDF2, 600 mil iterações). O servidor só guarda texto embaralhado.</small></span></div>
     <div class="linha-cfg"><span>Código-fonte<small>github.com/GuisBraz/Valora</small></span></div>
-  </section>
-  </div>`;
+  </section>`,
+  };
+  return `${abas}<div class="grade-config">${paginas[aba]}</div>`;
 }
 
 // ---------- gráficos (depois de montar o HTML) ----------

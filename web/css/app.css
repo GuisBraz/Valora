@@ -305,15 +305,9 @@ button.alerta:hover b { text-decoration: underline; }
 .nota { font-size: 13.5px; color: var(--sub); margin: 4px 0 14px; max-width: 760px; }
 
 /* Entradas e saídas */
-.comparativo { display: grid; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--linha); margin-bottom: 28px; }
-.comp-linha { display: grid; grid-template-columns: 100px 150px 1fr; align-items: center; gap: 14px; font-size: 14px; }
-.comp-linha > span:first-child { display: inline-flex; align-items: center; gap: 8px; font: 600 10.5px var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--sub); }
-.comp-linha b { font: 800 22px var(--f-titulo); letter-spacing: -.02em; text-align: right; font-variant-numeric: tabular-nums; }
-.comp-rodape { display: flex; gap: 26px; flex-wrap: wrap; font-size: 13px; color: var(--sub); padding-top: 4px; }
-.comp-rodape span { display: inline-flex; align-items: center; gap: 6px; }
 .grade-mov { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 56px; align-items: start; }
 .filtros-mov { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-.filtros-mov .seg { margin: 0; min-width: 280px; }
+.filtros-mov .seg { margin: 0; min-width: 380px; }
 .busca { flex: 1; min-width: 160px; border: 1px solid var(--linha); background: var(--cartao); border-radius: 999px; padding: 9px 16px; }
 .lado-mov .cartao { margin-bottom: 32px; }
 
@@ -416,10 +410,10 @@ button.alerta:hover b { text-decoration: underline; }
 .folha-corpo h3 { margin: 0 0 16px; font-size: 20px; font-weight: 800; }
 .campo { display: block; margin-bottom: 12px; }
 .campo > span { display: block; font: 600 10.5px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--sub); margin-bottom: 6px; }
-.campo input, .campo select {
+.campo input, .campo select, .campo textarea {
   width: 100%; border: 1px solid var(--linha); background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 16px;
 }
-.campo input:focus, .campo select:focus, .busca:focus { outline: 2px solid var(--primaria); outline-offset: -1px; }
+.campo input:focus, .campo select:focus, .campo textarea:focus, .busca:focus { outline: 2px solid var(--primaria); outline-offset: -1px; }
 .campo-valor input { font: 800 24px var(--f-titulo); }
 .campo input.cor { height: 46px; padding: 4px; }
 .lado { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -530,8 +524,6 @@ button.alerta:hover b { text-decoration: underline; }
   .grade-mov { grid-template-columns: minmax(0, 1fr); }
   .lado-mov { display: none; }
   .filtros-mov .seg { min-width: 0; width: 100%; }
-  .comp-linha { grid-template-columns: 84px 1fr; }
-  .comp-linha .barra { grid-column: 1 / -1; }
   .resumo-custos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rc { padding: 14px; }
   .rc:nth-child(3) { border-left: 0; padding-left: 0; }
@@ -643,3 +635,30 @@ body[data-modo="auth"] { padding-bottom: 0; background: var(--gradiente-marinho)
 .mes-totais b.pos { color: var(--verde); }
 .mes-totais b.neg { color: var(--vermelho); }
 .bloco-mes .dia:first-of-type { margin-top: 10px; }
+
+/* 2.4: abas de Configurações, faturas do cartão e subtotal por banco */
+.abas-cfg { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 26px; }
+.abas-cfg button { border: 1px solid var(--linha); background: var(--cartao); color: var(--sub); border-radius: 999px; padding: 9px 20px; font-weight: 600; font-size: 15px; }
+.abas-cfg button:hover { border-color: var(--primaria); color: var(--texto); }
+.abas-cfg button.ativa { background: var(--primaria); border-color: var(--primaria); color: #fff; }
+.campo textarea { font: 14px/1.5 var(--f-mono); resize: vertical; }
+.nota-mov { margin: 0 0 14px; }
+.nota-mov .link { font-size: inherit; padding: 0; }
+.fatura { margin: 0 0 30px; }
+.fatura + .fatura { padding-top: 22px; border-top: 3px solid var(--texto); }
+.fatura-cab { display: flex; align-items: flex-end; gap: 10px 28px; flex-wrap: wrap; padding: 6px 0 10px; border-bottom: 1px solid var(--linha); }
+.fatura-cab > div:first-child { flex: 1 1 220px; min-width: 0; }
+.fatura-cab h3 { margin: 0; font: 800 22px var(--f-titulo); letter-spacing: -.01em; }
+.fatura-cab small { color: var(--sub); font-size: 12.5px; }
+.fatura-total { display: flex; flex-direction: column; align-items: flex-end; }
+.fatura-total span { font: 600 10.5px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--sub); }
+.fatura-total b { font: 800 19px var(--f-titulo); font-variant-numeric: tabular-nums; }
+.fatura-aviso { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--amarelo) 12%, transparent); }
+.item.pendente { cursor: default; opacity: .75; }
+.tabela tr.subtotal td { font-weight: 700; border-bottom-color: var(--texto); background: var(--hover); }
+@media (max-width: 700px) {
+  .filtros-mov .seg { min-width: 0; }
+  .abas-cfg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .abas-cfg button { flex: none; padding: 8px 16px; }
+  .fatura-total { align-items: flex-start; }
+}

@@ -119,6 +119,26 @@ export const normalizar = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''
 
 /** Conta do lançamento "é do" banco informado? ("Itaú Poupança" e "Cartão Itaú" são do Itaú.) */
 export const ehDoBanco = (conta, banco) => !banco || normalizar(conta).includes(normalizar(banco));
+/** Conta de cartão de crédito ("Cartão Nubank")? */
+export const ehCartao = conta => /^CARTAO\b/.test(normalizar(conta));
+/** Banco da conta: "Cartão Santander" e "Santander" → "Santander"; "Itaú Poupança" → "Itaú". */
+export function bancoDaConta(conta) {
+  const c = conta || 'Sem conta';
+  const n = normalizar(c);
+  const achou = conexoes().map(x => x.nome).filter(Boolean).sort((a, b) => b.length - a.length).find(x => n.includes(normalizar(x)));
+  return achou || c.replace(/^cart[aã]o\s+/i, '').replace(/\s+poupan[cç]a$/i, '').replace(/\s+\d{4}$/, '').trim() || c;
+}
+
+/** Pagamento da fatura do cartão feito pela conta (sai da conta, mas o gasto já está nas compras do cartão). */
+const FATURA = /\bFATURA\b|\bPAG(AMENTO|TO|T)?\.? (DE |DO )?CARTAO\b/;
+export const ehPagamentoFatura = t => t.tipo === 'saida' && !ehCartao(t.conta) && FATURA.test(normalizar(t.descricao));
+const COMBUSTIVEL = /\b(COMBUST\w*|POSTOS?|AUTO ?POSTO|GASOLINA|ETANOL|SHELL|IPIRANGA|PETROBRAS|BR MANIA)\b/;
+const APLICACAO = /\b(APLICACAO|APLIC|RDB|CDB|LCI|LCA|TESOURO DIRETO)\b/;
+const categoriaPorNome = (tipo, ...nomes) => d.categorias[tipo].find(c => nomes.includes(normalizar(c.nome)))?.nome;
+/** Categoria para o que nenhuma regra pegou: "Outros" (saídas) e "Outras entradas". */
+export function categoriaOutros(tipo) {
+  return d.categorias[tipo].find(c => /^OUTR[AO]S\b/.test(normalizar(c.nome)))?.nome || A_CLASSIFICAR;
+}
 
 // ---------- salário ----------
 export function salarioPadrao() { return { valor: 0, adiantamento: 0, liquido: 0, texto: '', conta: '', diaAdiantamento: 20, diaPagamento: 5 }; }
@@ -146,6 +166,25 @@ const ehSalario = (descricao, tipo, conta) => {
 };
 const categoriaSalario = () => (d.categorias.entrada.find(c => c.nome === 'Salário') || d.categorias.entrada[0])?.nome || A_CLASSIFICAR;
 
+const distanciaDia = (dia, alvo) => { const x = Math.abs(dia - alvo); return Math.min(x, 31 - x); };
+/** Entrada de salário é o adiantamento ou o pagamento? (pelo dia mais perto do configurado) */
+export function parteSalario(t) {
+  if (t.tipo !== 'entrada' || t.categoria !== categoriaSalario()) return null;
+  const s = salarioCfg();
+  if (!(Number(s.adiantamento) > 0)) return 'pagamento';
+  const dia = Number(t.data.slice(8));
+  return distanciaDia(dia, Number(s.diaAdiantamento)) < distanciaDia(dia, Number(s.diaPagamento)) ? 'adiantamento' : 'pagamento';
+}
+/**
+ * Mês em que o lançamento conta. O adiantamento que cai perto do dia 20 é do salário do mês seguinte
+ * (o de 18/12 entra em janeiro, junto com o pagamento do 5º dia útil de janeiro).
+ */
+export function mesDoLancamento(t) {
+  if (t.mesRef) return t.mesRef;
+  const mes = t.data.slice(0, 7);
+  return parteSalario(t) === 'adiantamento' ? somarMes(mes, 1) : mes;
+}
+
 // ---------- transferências entre as contas do titular ----------
 const PARTICULAS = new Set(['DA', 'DAS', 'DE', 'DO', 'DOS', 'E']);
 /** A descrição cita o titular? (primeiro e último nome, como palavras) */
@@ -162,14 +201,28 @@ export function salvarTitular(nome) {
   return n;
 }
 
+/**
+ * Ordem (a primeira que bater vale): salário → transferência para você mesmo → pagamento de fatura →
+ * combustível (Gasolina) → suas regras → aplicação (Reserva) → Outros.
+ */
 export function categorizar(descricao, tipo, conta = '') {
   if (ehSalario(descricao, tipo, conta)) return categoriaSalario();
   if (citaTitular(descricao)) return NAO_CONTAR;
   const desc = normalizar(descricao);
+  if (ehPagamentoFatura({ tipo, conta, descricao })) return NAO_CONTAR;
+  if (tipo === 'entrada' && ehCartao(conta) && /\bPAGAMENTO\b/.test(desc)) return NAO_CONTAR; // pagamento chegando na fatura
+  if (tipo === 'saida' && COMBUSTIVEL.test(desc)) {
+    const g = categoriaPorNome('saida', 'GASOLINA', 'COMBUSTIVEL');
+    if (g) return g;
+  }
   for (const r of d.regras) {
     if ((r.tipo === 'ambos' || r.tipo === tipo) && r.texto && desc.includes(normalizar(r.texto)) && ehDoBanco(conta, r.conta)) return r.categoria;
   }
-  return A_CLASSIFICAR;
+  if (tipo === 'saida' && APLICACAO.test(desc)) {
+    const res = d.categorias.saida.find(c => c.reserva)?.nome;
+    if (res) return res;
+  }
+  return categoriaOutros(tipo);
 }
 
 /** Reaplica salário e titular em tudo que não foi classificado à mão; depois casa as transferências. */
@@ -221,12 +274,61 @@ export function adicionarRegra({ texto, tipo, categoria, conta = '' }, reaplicar
 }
 export function removerRegra(id) { d.regras = d.regras.filter(r => r.id !== id); salvar(); }
 
-/** Aplica as regras de novo. Por padrão só mexe no que está "A classificar". */
+/**
+ * Várias regras de uma vez, uma por linha: "TEXTO -> Categoria" (também aceita "=>", "→" ou "=").
+ * Entrada ou saída sai da categoria. Devolve { criadas, erros: [linhas que não deu] }.
+ */
+export function adicionarRegrasEmLote(texto) {
+  const semTraco = s => normalizar(s).replace(/[\s\-–—]+/g, ' ');
+  const achar = nome => {
+    const n = semTraco(nome);
+    if (n === semTraco(NAO_CONTAR)) return { tipo: 'ambos', categoria: NAO_CONTAR };
+    for (const tipo of ['saida', 'entrada']) {
+      const c = d.categorias[tipo].find(x => semTraco(x.nome) === n);
+      if (c) return { tipo, categoria: c.nome };
+    }
+    return null;
+  };
+  const novas = [], erros = [];
+  for (const linha of String(texto).split(/\r?\n/).map(l => l.trim()).filter(Boolean)) {
+    const m = linha.match(/^(.+?)\s*(?:->|=>|→|=)\s*(.+)$/);
+    const alvo = m && achar(m[2]);
+    if (!m || !m[1].trim() || !alvo) { erros.push(linha); continue; }
+    novas.push({ id: novoId('r'), texto: m[1].trim().slice(0, 80), ...alvo });
+  }
+  if (novas.length) {
+    d.regras.unshift(...novas);
+    reaplicarRegras(true, false);
+    salvar();
+  }
+  return { criadas: novas.length, erros };
+}
+
+/**
+ * Ajustes de uma vez ao abrir uma conta antiga: garante a categoria "Outros" e, na primeira vez,
+ * reaplica as regras novas (combustível, aplicação, fatura) em tudo que não foi classificado à mão.
+ */
+export function migrar() {
+  let mudou = false;
+  if (!d.categorias.saida.some(c => /^OUTROS\b/.test(normalizar(c.nome)))) {
+    d.categorias.saida.push({ nome: 'Outros', cor: COR_OUTROS, orcamento: 0 });
+    mudou = true;
+  }
+  if ((d.config.migracao || 0) < 3) {
+    d.config.migracao = 3;
+    reaplicarRegras(false, false);
+    mudou = true;
+  } else if (reaplicarRegras(true, false)) mudou = true;
+  if (mudou) salvar();
+  return mudou;
+}
+
+/** Aplica as regras de novo. Por padrão só mexe no que está "A classificar" ou caiu em "Outros". */
 export function reaplicarRegras(somenteSemCategoria = true, gravar = true) {
   let n = 0;
   for (const t of d.transacoes) {
-    if (somenteSemCategoria && t.categoria) continue;
-    if (t.categoriaManual) continue;
+    if (somenteSemCategoria && t.categoria && t.categoria !== categoriaOutros(t.tipo)) continue;
+    if (t.categoriaManual || t.transferencia) continue;
     const c = categorizar(t.descricao, t.tipo, t.conta);
     if (c !== t.categoria) { t.categoria = c; n++; }
   }
@@ -313,19 +415,21 @@ export function removerTransacao(id) {
 
 /** Recebe transações vindas do banco (Open Finance) e junta sem duplicar. */
 export function importarTransacoes(lista) {
-  const existentes = new Set(d.transacoes.map(t => t.id));
+  const existentes = new Map(d.transacoes.map(t => [t.id, t]));
   let novas = 0, vinculadas = 0;
   for (const n of lista) {
     const id = 'of-' + n.idExterno;
-    if (existentes.has(id)) continue;
+    const ja = existentes.get(id);
+    if (ja) { if (n.faturaId && !ja.faturaId) ja.faturaId = n.faturaId; continue; }
     const t = {
       id, origem: 'banco',
       data: n.data, descricao: n.descricao, valor: centavos(Math.abs(n.valor)),
       tipo: n.tipo, conta: n.conta || 'Banco',
       categoria: categorizar(n.descricao, n.tipo, n.conta),
+      ...(n.faturaId ? { faturaId: n.faturaId } : {}),
     };
     d.transacoes.push(t);
-    existentes.add(id);
+    existentes.set(id, t);
     novas++;
     if (tentarVincularBoleto(t)) vinculadas++;
   }
@@ -409,7 +513,12 @@ export function boletosDoMes(mes) {
 
 // ---------- visão do mês ----------
 export function lancamentos(mes, tipo) {
-  const lista = d.transacoes.filter(t => t.tipo === tipo && t.data.startsWith(mes)).map(t => ({ ...t }));
+  const anterior = somarMes(mes, -1);
+  const lista = d.transacoes.filter(t => {
+    if (t.tipo !== tipo) return false;
+    const m = t.data.slice(0, 7);
+    return (m === mes || m === anterior || t.mesRef) && mesDoLancamento(t) === mes;
+  }).map(t => ({ ...t }));
   if (tipo === 'saida') {
     for (const item of boletosDoMes(mes)) {
       if (item.pagamento && !item.pagamento.transacaoId) {
@@ -502,32 +611,71 @@ export function salarioDoMes(mes) {
   const s = salarioCfg();
   const cat = categoriaSalario();
   const itens = lancamentos(mes, 'entrada').filter(t => t.categoria === cat).sort((a, b) => a.data.localeCompare(b.data));
-  const distancia = (dia, alvo) => { const x = Math.abs(dia - alvo); return Math.min(x, 31 - x); };
-  const comParte = itens.map(t => {
-    const dia = Number(t.data.slice(8));
-    const parte = s.adiantamento > 0 && distancia(dia, s.diaAdiantamento) < distancia(dia, s.diaPagamento) ? 'adiantamento' : 'pagamento';
-    return { ...t, parte };
-  });
+  const comParte = itens.map(t => ({ ...t, parte: parteSalario(t) }));
   const recebidoAdiant = soma(comParte.filter(t => t.parte === 'adiantamento'), t => t.valor);
   const recebidoPag = soma(comParte.filter(t => t.parte === 'pagamento'), t => t.valor);
   const esperadoAdiant = Number(s.adiantamento) || 0;
   const esperadoPag = Number(s.liquido) || (esperadoAdiant ? 0 : Number(s.valor) || 0);
   const hoje = hojeISO();
-  const passou = dia => mes < hoje.slice(0, 7) || (mes === hoje.slice(0, 7) && Number(hoje.slice(8)) > dia + 2);
-  const parte = (esperado, recebido, dia) => ({
-    esperado, recebido, dia,
+  // data prevista: o adiantamento do salário de janeiro cai em dezembro
+  const previsto = (m, dia) => `${m}-${pad(Math.min(dia, diasNoMes(m)))}`;
+  const passou = quando => somarDias(quando, 2) < hoje;
+  const parte = (esperado, recebido, dia, quando) => ({
+    esperado, recebido, dia, quando,
     diferenca: centavos(recebido - esperado),
-    situacao: !esperado && !recebido ? 'sem' : recebido > 0 ? (Math.abs(recebido - esperado) < 0.005 ? 'certo' : recebido > esperado ? 'extra' : 'faltando') : passou(dia) ? 'nao-caiu' : 'a-receber',
+    situacao: !esperado && !recebido ? 'sem' : recebido > 0 ? (Math.abs(recebido - esperado) < 0.005 ? 'certo' : recebido > esperado ? 'extra' : 'faltando') : passou(quando) ? 'nao-caiu' : 'a-receber',
   });
   const total = centavos(recebidoAdiant + recebidoPag);
   const esperado = centavos(esperadoAdiant + esperadoPag);
   return {
     mes, cfg: s, itens: comParte,
-    adiantamento: parte(esperadoAdiant, recebidoAdiant, Number(s.diaAdiantamento)),
-    pagamento: parte(esperadoPag, recebidoPag, Number(s.diaPagamento)),
+    adiantamento: parte(esperadoAdiant, recebidoAdiant, Number(s.diaAdiantamento), previsto(somarMes(mes, -1), Number(s.diaAdiantamento))),
+    pagamento: parte(esperadoPag, recebidoPag, Number(s.diaPagamento), previsto(mes, Number(s.diaPagamento))),
     esperado, recebido: total, diferenca: centavos(total - esperado),
     descontos: s.valor && esperado ? centavos(s.valor - esperado) : 0,
   };
+}
+
+// ---------- faturas de cartão ----------
+/** O que o banco informou do cartão na última busca (limite, fechamento, vencimento, faturas, pendentes). */
+export const infoCartao = conta => conexoes().flatMap(c => c.contas || []).find(k => k.cartao && k.nome === conta) || null;
+
+/**
+ * Mês de vencimento da fatura em que o lançamento do cartão cai. Usa a fatura que o banco informou;
+ * sem ela, estima pelo dia de fechamento e de vencimento do cartão (sem nada, o mês seguinte à compra).
+ */
+export function mesDaFatura(t, info = infoCartao(t.conta)) {
+  const f = t.faturaId && info?.faturas?.find(x => x.id === t.faturaId);
+  if (f?.vencimento) return f.vencimento.slice(0, 7);
+  const mes = t.data.slice(0, 7);
+  const fech = info?.fechamento ? Number(info.fechamento.slice(8, 10)) : 0;
+  const venc = info?.vencimento ? Number(info.vencimento.slice(8, 10)) : 0;
+  if (!fech || !venc) return somarMes(mes, 1);
+  const fecha = Number(t.data.slice(8, 10)) < fech ? mes : somarMes(mes, 1);
+  return venc > fech ? fecha : somarMes(fecha, 1);
+}
+
+/** Faturas que vencem no mês, uma por cartão, item a item. */
+export function faturasDoMes(mes) {
+  const nomes = new Set(d.transacoes.filter(t => ehCartao(t.conta)).map(t => t.conta));
+  conexoes().forEach(c => (c.contas || []).forEach(k => { if (k.cartao) nomes.add(k.nome); }));
+  const sinal = t => (t.tipo === 'saida' ? t.valor : -t.valor);
+  return [...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(conta => {
+    const info = infoCartao(conta);
+    const itens = d.transacoes.filter(t => t.conta === conta && mesDaFatura(t, info) === mes)
+      .sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
+    const aberta = info?.vencimento?.slice(0, 7) === mes;
+    // pendentes (ainda não confirmados pelo banco) ficam na fatura aberta
+    const pendentes = (info?.pendentes || []).filter(p => (info?.vencimento ? aberta : mesDaFatura({ ...p, conta }, info) === mes));
+    const doBanco = info?.faturas?.find(f => f.vencimento?.slice(0, 7) === mes);
+    return {
+      conta, banco: bancoDaConta(conta), info, itens, pendentes, aberta,
+      total: centavos(soma(itens.filter(t => t.categoria !== NAO_CONTAR), sinal)),
+      totalPendentes: centavos(soma(pendentes, sinal)),
+      totalBanco: doBanco?.total ?? (aberta && typeof info.saldo === 'number' ? info.saldo : null),
+      vencimento: doBanco?.vencimento || (aberta ? info.vencimento : null),
+    };
+  }).filter(f => f.itens.length || f.pendentes.length || f.totalBanco != null);
 }
 
 // ---------- backup ----------
@@ -588,22 +736,28 @@ const brl = v => v.toFixed(2).replace('.', ',');
  * agrupar: detalhado | categoria | mes | conta (fatura por conta e mês).
  * Devolve { colunas, linhas (valores prontos p/ exibir/CSV), numericas (índices das colunas de valor), total }.
  */
-export function relatorio({ de, ate, contas = [], tipo = 'todos', agrupar = 'detalhado', incluirNaoContar = false }) {
+/** Bancos que aparecem nos lançamentos (conta, poupança e cartão juntos). */
+export const bancosDisponiveis = () => [...new Set(contasDisponiveis().map(bancoDaConta))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+export function relatorio({ de, ate, bancos = [], tipo = 'todos', agrupar = 'detalhado', incluirNaoContar = false }) {
   const tipos = tipo === 'todos' ? ['entrada', 'saida'] : [tipo];
   const itens = [];
-  for (let mes = de.slice(0, 7); mes <= ate.slice(0, 7); mes = somarMes(mes, 1)) {
+  // o mês do lançamento pode ser o seguinte ao da data (adiantamento); o filtro aqui é pela data
+  for (let mes = somarMes(de.slice(0, 7), -1); mes <= somarMes(ate.slice(0, 7), 1); mes = somarMes(mes, 1)) {
     for (const tp of tipos) {
       for (const t of lancamentos(mes, tp)) {
         if (t.data < de || t.data > ate) continue;
         if (!incluirNaoContar && t.categoria === NAO_CONTAR) continue;
         const conta = t.conta || 'Sem conta';
-        if (contas.length && !contas.includes(conta)) continue;
-        itens.push({ ...t, conta });
+        const banco = bancoDaConta(conta);
+        if (bancos.length && !bancos.includes(banco)) continue;
+        itens.push({ ...t, conta, banco });
       }
     }
   }
   const sinal = t => (t.tipo === 'saida' ? -t.valor : t.valor);
   const total = centavos(soma(itens, sinal));
+  const porBanco = (a, b) => a.banco.localeCompare(b.banco, 'pt-BR');
 
   if (agrupar === 'categoria') {
     const g = new Map();
@@ -622,20 +776,30 @@ export function relatorio({ de, ate, contas = [], tipo = 'todos', agrupar = 'det
     for (const t of itens) {
       const mes = t.data.slice(0, 7);
       const k = porConta ? t.conta + '|' + mes : mes;
-      const x = g.get(k) || { conta: t.conta, mes, entradas: 0, saidas: 0, qtde: 0 };
+      const x = g.get(k) || { banco: t.banco, conta: t.conta, mes, entradas: 0, saidas: 0, qtde: 0 };
       if (t.tipo === 'entrada') x.entradas += t.valor; else x.saidas += t.valor;
       x.qtde++; g.set(k, x);
     }
-    const lista = [...g.values()].sort((a, b) => (porConta ? a.conta.localeCompare(b.conta, 'pt-BR') : 0) || a.mes.localeCompare(b.mes));
+    const lista = [...g.values()].sort((a, b) => (porConta ? porBanco(a, b) || a.conta.localeCompare(b.conta, 'pt-BR') : 0) || a.mes.localeCompare(b.mes));
     const linhas = lista.map(x => [
-      ...(porConta ? [x.conta] : []), x.mes, x.qtde, centavos(x.entradas), centavos(-x.saidas), centavos(x.entradas - x.saidas),
+      ...(porConta ? [x.banco, x.conta] : []), x.mes, x.qtde, centavos(x.entradas), centavos(-x.saidas), centavos(x.entradas - x.saidas),
     ]);
-    const c = porConta ? 1 : 0;
-    return { colunas: [...(porConta ? ['Conta'] : []), 'Mês', 'Lançamentos', 'Entradas', 'Saídas', 'Saldo'], linhas, numericas: [c + 2, c + 3, c + 4], total };
+    const c = porConta ? 2 : 0;
+    return { colunas: [...(porConta ? ['Banco', 'Conta'] : []), 'Mês', 'Lançamentos', 'Entradas', 'Saídas', 'Saldo'], linhas, numericas: [c + 2, c + 3, c + 4], total };
   }
-  const linhas = itens.sort((a, b) => a.data.localeCompare(b.data))
-    .map(t => [t.data, t.tipo === 'entrada' ? 'Entrada' : 'Saída', t.categoria || 'A classificar', t.descricao, t.conta, centavos(sinal(t))]);
-  return { colunas: ['Data', 'Tipo', 'Categoria', 'Descrição', 'Conta', 'Valor'], linhas, numericas: [5], total };
+  // um lançamento por linha, separado por banco, com o subtotal de cada banco
+  const ordenados = itens.sort((a, b) => porBanco(a, b) || a.data.localeCompare(b.data));
+  const linhas = [], destaques = [];
+  const variosBancos = new Set(ordenados.map(t => t.banco)).size > 1;
+  ordenados.forEach((t, i) => {
+    linhas.push([t.banco, t.data, t.tipo === 'entrada' ? 'Entrada' : 'Saída', t.categoria || 'A classificar', t.descricao, t.conta, centavos(sinal(t))]);
+    const fim = i === ordenados.length - 1 || ordenados[i + 1].banco !== t.banco;
+    if (fim && variosBancos) {
+      destaques.push(linhas.length);
+      linhas.push([t.banco, '', '', '', `Subtotal ${t.banco}`, '', centavos(soma(ordenados.filter(x => x.banco === t.banco), sinal))]);
+    }
+  });
+  return { colunas: ['Banco', 'Data', 'Tipo', 'Categoria', 'Descrição', 'Conta', 'Valor'], linhas, numericas: [6], total, destaques, lancamentos: ordenados.length };
 }
 
 /** CSV para Excel/Planilhas (separador ";", vírgula decimal, BOM para acentos). */

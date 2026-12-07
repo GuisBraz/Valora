@@ -27,9 +27,16 @@ test('salário: texto + banco viram Salário; detalhe compara esperado x recebid
   assert.equal(store.salarioEsperado(), 4100);
 });
 
-test('adiantamento é reconhecido pelo dia mais perto', () => {
+test('adiantamento é reconhecido pelo dia mais perto e conta no mês seguinte', () => {
   store.importarTransacoes([lanc('s3', dia(19), 'Adiantamento EMPRESA X', 1900, 'entrada', 'Itaú')]);
-  const r = store.salarioDoMes(mes);
+  const t = store.dados().transacoes.find(x => x.id === 'of-pluggy-s3');
+  const prox = store.somarMes(mes, 1);
+  assert.equal(store.mesDoLancamento(t), prox);
+  assert.equal(store.salarioDoMes(mes).adiantamento.recebido, 0);
+  assert.ok(!store.lancamentos(mes, 'entrada').some(x => x.id === t.id));
+  assert.ok(store.lancamentos(prox, 'entrada').some(x => x.id === t.id));
+  const r = store.salarioDoMes(prox);
+  assert.equal(r.adiantamento.quando, `${mes}-20`);
   assert.equal(r.adiantamento.recebido, 1900);
   assert.equal(r.adiantamento.situacao, 'extra');
   assert.equal(r.adiantamento.diferenca, 100);

@@ -26,16 +26,18 @@ const estado = {
   mes: store.mesAtual(),
   mov: { tipo: 'todos', cat: null, busca: '' },
   rel: null,
+  cfgAba: 'conta',
   buscando: new Set(),   // conexões de banco sendo buscadas agora
 };
 try {
   const p = localStorage.getItem('valora:pagina');
   if (PAGINAS[p]) estado.pagina = p;
+  estado.cfgAba = localStorage.getItem('valora:cfg') || 'conta';
   if (localStorage.getItem('valora:lateral') === 'fechada') document.body.classList.add('lateral-fechada');
 } catch { /* ok */ }
 
 function relatorioPadrao(mes = estado.mes) {
-  return { de: `${mes}-01`, ate: `${mes}-${String(store.diasNoMes(mes)).padStart(2, '0')}`, tipo: 'todos', agrupar: 'detalhado', contas: [], incluirNaoContar: false };
+  return { de: `${mes}-01`, ate: `${mes}-${String(store.diasNoMes(mes)).padStart(2, '0')}`, tipo: 'todos', agrupar: 'detalhado', bancos: [], incluirNaoContar: false };
 }
 
 export function aviso(msg) {
@@ -151,7 +153,7 @@ function sugerirTexto(desc) {
 
 function lerForm(raiz) {
   const o = {};
-  raiz.querySelectorAll('input[name], select[name]').forEach(el => { o[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+  raiz.querySelectorAll('input[name], select[name], textarea[name]').forEach(el => { o[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
   return o;
 }
 const numero = s => Number(String(s || '').replace(/\./g, '').replace(',', '.'));
@@ -269,6 +271,16 @@ function formRegra() {
   });
 }
 
+function formRegrasLote() {
+  const cats = [...store.dados().categorias.saida, ...store.dados().categorias.entrada].map(c => c.nome);
+  abrirFolha(`<h3>Colar várias regras</h3>
+    <p class="nota">Uma regra por linha: <b>texto da descrição -> Categoria</b>. Se é de entrada ou saída sai da categoria. Ficam só nos seus dados cifrados.</p>
+    <label class="campo"><span>Regras</span><textarea name="lote" rows="8" spellcheck="false" placeholder="UBER -> Moto&#10;NETFLIX -> Diversão"></textarea></label>
+    <p class="nota" id="lote-erros"></p>
+    <p class="nota">Categorias: ${cats.map(esc).join(', ')}.</p>
+    <button class="botao largo" data-acao="salvar-regras-lote">Criar regras</button>`);
+}
+
 /** Bancos que o Valora conhece: os conectados e os que aparecem nos lançamentos. */
 function opcoesBancos(sel) {
   const nomes = [...new Set([...store.conexoes().map(c => c.nome), ...store.contasDisponiveis().filter(c => c !== 'Boleto')])];
@@ -330,7 +342,7 @@ function verSalario(mes, t) {
     'a-receber': ['', 'A receber'], 'nao-caiu': ['neg', 'Não caiu'], sem: ['', '—'],
   };
   const linha = (rot, p) => p.situacao === 'sem' ? '' : `<div class="sal-linha">
-      <span><b>${rot}</b><small>esperado ${brl(p.esperado)}${p.dia ? ` · por volta do dia ${p.dia}` : ''}</small></span>
+      <span><b>${rot}</b><small>esperado ${brl(p.esperado)}${p.quando ? ` · por volta de ${dataCurta(p.quando)}` : ''}</small></span>
       <span class="sal-valor"><b>${p.recebido ? brl(p.recebido) : '—'}</b><small class="${sit[p.situacao][0]}">${sit[p.situacao][1]}${p.recebido && p.diferenca ? ` ${p.diferenca > 0 ? '+' : '−'} ${brl(Math.abs(p.diferenca))}` : ''}</small></span>
     </div>`;
   const semCfg = !r.esperado;
@@ -346,7 +358,7 @@ function verSalario(mes, t) {
     ${r.descontos > 0 ? `<p class="nota">Salário de contrato ${brl(r.cfg.valor)}: ${brl(r.descontos)} ficam em descontos (INSS, IR, benefícios…).</p>` : ''}
     ${r.diferenca < 0 && r.pagamento.situacao === 'a-receber' ? `<p class="nota">O pagamento ainda não caiu neste mês.</p>` : ''}`}
     ${r.itens.length ? `<h4 class="sal-titulo">Lançamentos de salário no mês</h4><div class="lista">${r.itens.map(i => `<button class="item" data-acao="editar-lancamento" data-id="${esc(i.id)}">
-      <span class="item-meio"><span class="item-desc">${esc(i.descricao)}</span><span class="item-sub">${i.parte === 'adiantamento' ? 'adiantamento' : 'pagamento'} · ${esc(i.conta)} · ${dataCurta(i.data)}</span></span>
+      <span class="item-meio"><span class="item-desc">${esc(i.descricao)}</span><span class="item-sub">${i.parte === 'adiantamento' ? 'adiantamento (conta neste mês)' : 'pagamento'} · ${esc(i.conta)} · ${dataCurta(i.data)}</span></span>
       <span class="item-valor pos">+ ${brl(i.valor)}</span></button>`).join('')}</div>` : ''}
     <div class="botoes">
       <button class="botao sec" data-acao="editar-salario" style="flex:1">Ajustar valores</button>
@@ -505,7 +517,23 @@ const acoes = {
     if (!store.conexoes().length) return irPara('bancos');
     for (const c of store.conexoes()) await buscarConexao(c.id);
   },
-  'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); },
+  'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); window.scrollTo(0, 0); },
+  'aba-config': el => {
+    estado.cfgAba = el.dataset.aba;
+    try { localStorage.setItem('valora:cfg', estado.cfgAba); } catch { /* ok */ }
+    render();
+  },
+  'regras-lote': formRegrasLote,
+  'salvar-regras-lote': () => {
+    const r = store.adicionarRegrasEmLote(lerForm(folhaCorpo).lote || '');
+    if (!r.criadas && !r.erros.length) return aviso('Cole pelo menos uma linha');
+    if (r.erros.length) {
+      folhaCorpo.querySelector('[name=lote]').value = r.erros.join('\n');
+      folhaCorpo.querySelector('#lote-erros').innerHTML = `<b>${r.criadas} ${r.criadas === 1 ? 'regra criada' : 'regras criadas'}.</b> As linhas que ficaram no campo não deram certo: confira o “->” e se a categoria existe com esse nome.`;
+      return;
+    }
+    fecharFolha(); aviso(`${r.criadas} ${r.criadas === 1 ? 'regra criada' : 'regras criadas'} e aplicadas`);
+  },
   'filtrar': el => {
     const cat = el.dataset.cat;
     estado.mov.tipo = el.dataset.tipo;
@@ -522,7 +550,7 @@ const acoes = {
     if (id.startsWith('boleto:')) return abrirBoleto(id.slice(7));
     const t = store.dados().transacoes.find(x => x.id === id);
     if (!t) return;
-    if (t.tipo === 'entrada' && t.categoria === 'Salário') return verSalario(t.data.slice(0, 7), t);
+    if (t.tipo === 'entrada' && t.categoria === 'Salário') return verSalario(store.mesDoLancamento(t), t);
     formTransacao({ ...t });
   },
   'editar-lancamento': el => {
@@ -606,18 +634,20 @@ const acoes = {
     if (p === 'tudo') Object.assign(estado.rel, { de: `${store.primeiroMes()}-01`, ate: fim(store.somarMes(store.mesAtual(), 12)) });
     render();
   },
-  'rel-conta': el => {
-    const c = el.dataset.conta, l = estado.rel.contas;
-    estado.rel.contas = !c ? [] : l.includes(c) ? l.filter(x => x !== c) : [...l, c];
+  'rel-banco': el => {
+    const b = el.dataset.banco, l = estado.rel.bancos;
+    estado.rel.bancos = !b ? [] : l.includes(b) ? l.filter(x => x !== b) : [...l, b];
     render();
   },
   'rel-baixar': () => {
     const f = estado.rel;
-    const nome = `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.contas.length === 1 ? '-' + store.normalizar(f.contas[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.csv`;
+    const nome = `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.bancos.length === 1 ? '-' + store.normalizar(f.bancos[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.csv`;
     baixar(nome, store.paraCSV(store.relatorio(f)), 'text/csv');
   },
   'fatura-conta': el => {
-    estado.rel = { ...relatorioPadrao(estado.mes), contas: [el.dataset.conta] };
+    const conta = el.dataset.conta;
+    if (store.ehCartao(conta)) { estado.mov = { tipo: 'fatura', cat: null, busca: '' }; return irPara('movimentos'); }
+    estado.rel = { ...relatorioPadrao(estado.mes), bancos: [store.bancoDaConta(conta)] };
     irPara('relatorios');
   },
   'exportar-backup': () => baixar(`valora-backup-${store.hojeISO()}.json`, store.exportarBackup(), 'application/json'),
@@ -661,7 +691,7 @@ document.addEventListener('click', e => {
 conteudo.addEventListener('input', e => {
   if (e.target.id !== 'busca-mov') return;
   estado.mov.busca = e.target.value;
-  $('#mov-lista').innerHTML = paginas.listaMovimentos(paginas.movimentosDoMes(estado), estado.mov);
+  $('#mov-lista').innerHTML = paginas.listaAtual(estado);
 });
 // Filtros do relatório
 conteudo.addEventListener('change', e => {
@@ -691,6 +721,7 @@ export function mostrarApp(s, { sair }) {
   estado.rel = null;
   estado.buscando.clear();
   fecharFolha();
+  store.migrar();
   render();
   setTimeout(() => { if (sessao === s && s.aberta) { buscarAoAbrir(); ligarBuscaAutomatica(s); } }, 1500);
 }

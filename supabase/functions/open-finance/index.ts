@@ -87,7 +87,17 @@ async function transacoes(itemId: string, de: string) {
   const { results: contas = [] } = await pluggy(`/accounts?itemId=${itemId}`);
   const saida = { conexao: info, contas: [] as unknown[], transacoes: [] as unknown[] };
   for (const c of contas) {
-    saida.contas.push({ id: c.id, tipo: c.type, subtipo: c.subtype, nome: c.marketingName || c.name, numero: c.number, saldo: c.balance });
+    const conta: Record<string, unknown> = { id: c.id, tipo: c.type, subtipo: c.subtype, nome: c.marketingName || c.name, numero: c.number, saldo: c.balance };
+    if (c.type === 'CREDIT') {
+      const cd = c.creditData || {};
+      conta.credito = { limite: cd.creditLimit ?? null, disponivel: cd.availableCreditLimit ?? null, fechamento: cd.balanceCloseDate || null, vencimento: cd.balanceDueDate || null };
+      // faturas fechadas (nem todo banco informa; se falhar, segue sem)
+      try {
+        const { results: faturas = [] } = await pluggy(`/bills?accountId=${c.id}`);
+        conta.faturas = faturas.slice(-12).map((f: { id: string; dueDate: string; totalAmount: number }) => ({ id: f.id, vencimento: f.dueDate, total: f.totalAmount }));
+      } catch { conta.faturas = []; }
+    }
+    saida.contas.push(conta);
     // /v2/transactions: paginação por cursor; "next" é a query pronta da próxima página (null = acabou).
     let proxima: string | null = `?accountId=${c.id}&dateFrom=${de}`;
     for (let pagina = 0; proxima && pagina < 40; pagina++) {
@@ -96,7 +106,7 @@ async function transacoes(itemId: string, de: string) {
       for (const t of r.results || []) {
         saida.transacoes.push({
           id: t.id, contaId: c.id, data: t.date, descricao: t.description || t.descriptionRaw || '',
-          valor: t.amount, tipo: t.type, situacao: t.status,
+          valor: t.amount, tipo: t.type, situacao: t.status, faturaId: t.creditCardMetadata?.billId || null,
           parcela: t.creditCardMetadata?.installmentNumber && t.creditCardMetadata?.totalInstallments
             ? `${t.creditCardMetadata.installmentNumber}/${t.creditCardMetadata.totalInstallments}` : null,
         });
