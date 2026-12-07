@@ -375,7 +375,9 @@ function formConexao(c = {}) {
     <div class="botoes">
       <button class="botao" data-acao="salvar-conexao" style="flex:1">${nova ? 'Conectar e buscar' : 'Salvar'}</button>
       ${!nova ? '<button class="botao perigo" data-acao="remover-conexao">Remover</button>' : ''}
-    </div>`);
+    </div>
+    ${!nova ? `<p class="nota">Faltou algo? Buscar de novo os últimos 3 meses não duplica nada.</p>
+    <button class="botao sec largo" data-acao="rebuscar-conexao" data-id="${esc(c.id)}">↻ Buscar os últimos 3 meses de novo</button>` : ''}`);
   formConexao.atual = c;
 }
 
@@ -397,18 +399,19 @@ async function salvarConexaoDaFolha(el) {
 }
 
 /** Busca os lançamentos de uma conexão, aplica as regras e salva (cifrado). */
-async function buscarConexao(id, { silencioso = false } = {}) {
+async function buscarConexao(id, { silencioso = false, completo = false } = {}) {
   const c = store.conexoes().find(x => x.id === id);
   if (!c || estado.buscando.has(id)) return null;
   estado.buscando.add(id); render();
   try {
-    const resp = await openfinance.chamar(sessao.nuvem, { acao: 'transacoes', itemId: c.itemId, de: openfinance.buscarDesde(c) });
+    const de = completo ? openfinance.buscarDesde({}) : openfinance.buscarDesde(c);
+    const resp = await openfinance.chamar(sessao.nuvem, { acao: 'transacoes', itemId: c.itemId, de });
     if (!sessao.aberta) return null; // bloqueou no meio da busca: não mexe nos dados
     const r = store.importarTransacoes(openfinance.converter(resp, c.nome));
     store.salvarConexao({
       id, banco: resp.conexao.banco, status: resp.conexao.status, atualizadoNoBanco: resp.conexao.atualizadoEm,
       ultimaBusca: new Date().toISOString(), ultimaTentativa: new Date().toISOString(), ultimoErro: null, ultimasNovas: r.novas,
-      contas: (resp.contas || []).map(k => ({ nome: openfinance.nomeDaConta(k, c.nome, resp.contas), saldo: typeof k.saldo === 'number' ? k.saldo : null })),
+      contas: openfinance.resumoContas(resp, c.nome), buscouDesde: de,
     });
     if (!silencioso || r.novas) aviso(`${c.nome}: ${r.novas ? `${r.novas} ${r.novas === 1 ? 'lançamento novo' : 'lançamentos novos'}` : 'nada novo'}${r.vinculadas ? ` · ${r.vinculadas} boleto(s) pago(s)` : ''}`);
     return r;
@@ -497,6 +500,7 @@ const acoes = {
     store.removerConexao(formConexao.atual.id); fecharFolha();
   },
   'buscar-conexao': el => buscarConexao(el.dataset.id),
+  'rebuscar-conexao': el => { fecharFolha(); buscarConexao(el.dataset.id, { completo: true }); },
   'buscar-todos': async () => {
     if (!store.conexoes().length) return irPara('bancos');
     for (const c of store.conexoes()) await buscarConexao(c.id);

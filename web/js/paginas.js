@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.3';
+const VERSAO = '2.3.1';
 
 // ---------- peças reutilizadas ----------
 function itemTransacao(t) {
@@ -458,7 +458,7 @@ function linhaConexao(c, estado) {
       <b>${esc(c.nome)}</b>${c.banco && c.banco !== c.nome ? ` <small class="sub">${esc(c.banco)}</small>` : ''}
       <small class="${c.ultimoErro ? 'neg' : ok ? 'pos' : 'status-amarelo'}">${buscando ? 'Buscando…' : esc(c.ultimoErro || nomeStatus(c.status))}</small>
       <small class="sub">Última busca ${haQuanto(c.ultimaBusca)}${c.atualizadoNoBanco ? ` · banco atualizado ${haQuanto(c.atualizadoNoBanco)}` : ''}${c.ultimasNovas != null ? ` · ${c.ultimasNovas} ${c.ultimasNovas === 1 ? 'novo' : 'novos'} na última busca` : ''}</small>
-      ${(c.contas || []).length ? `<span class="conexao-contas">${c.contas.map(k => `<span>${esc(k.nome)}${k.saldo != null ? ` <b>${brl(k.saldo)}</b>` : ''}</span>`).join('')}</span>` : ''}
+      ${(c.contas || []).length ? `<span class="conexao-contas">${c.contas.map(k => `<span>${esc(k.nome)}${k.saldo != null ? ` <b>${brl(k.saldo)}</b>` : ''}${k.recebidos != null ? `<small class="sub">${k.recebidos} ${k.recebidos === 1 ? 'lançamento' : 'lançamentos'} na busca${k.pendentes ? ` · ${k.pendentes} pendentes (entram quando o banco confirmar)` : ''}${k.de ? ` · ${dataCurta(k.de)} a ${dataCurta(k.ate)}` : ''}</small>` : ''}</span>`).join('')}</span>` : ''}
     </span>
     <span class="botoes">
       <button class="botao sec peq" data-acao="buscar-conexao" data-id="${esc(c.id)}" ${buscando ? 'disabled' : ''}>${buscando ? 'Buscando…' : '↻ Buscar'}</button>

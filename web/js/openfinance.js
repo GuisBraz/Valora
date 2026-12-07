@@ -45,6 +45,23 @@ export function converter(resposta, nomeConexao) {
   return out;
 }
 
+/** Por conta: quantos lançamentos a Pluggy mandou, quantos pendentes (ignorados até confirmar) e de que datas. */
+export function resumoContas(resposta, nomeConexao) {
+  const contas = resposta.contas || [];
+  return contas.map(k => {
+    const ts = (resposta.transacoes || []).filter(t => t.contaId === k.id);
+    const datas = ts.map(t => diaBR(t.data)).sort();
+    return {
+      nome: nomeDaConta(k, nomeConexao, contas),
+      saldo: typeof k.saldo === 'number' ? k.saldo : null,
+      cartao: k.tipo === 'CREDIT',
+      recebidos: ts.length,
+      pendentes: ts.filter(t => t.situacao === 'PENDING').length,
+      de: datas[0] || null, ate: datas[datas.length - 1] || null,
+    };
+  });
+}
+
 /** Desde quando buscar: 3 meses na primeira vez; depois, 10 dias antes da última busca (pega ajustes do banco). */
 export function buscarDesde(conexao, hoje = new Date()) {
   const base = conexao.ultimaBusca ? new Date(conexao.ultimaBusca) : null;
