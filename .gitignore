@@ -2,3 +2,5 @@ node_modules/
 .env
 *.bak
 .DS_Store
+.firebase/
+firebase-debug.log
