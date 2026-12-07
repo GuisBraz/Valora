@@ -62,7 +62,10 @@ async function chavePluggy(): Promise<string> {
 async function pluggy(caminho: string) {
   const r = await fetch(`${PLUGGY}${caminho}`, { headers: { 'X-API-KEY': await chavePluggy() } });
   if (r.status === 404) throw new Error('Conexão não encontrada na Pluggy. Confira o identificador.');
-  if (!r.ok) throw new Error(`Pluggy respondeu ${r.status}.`);
+  if (!r.ok) {
+    const msg = await r.json().then(j => j?.message || j?.code || '').catch(() => '');
+    throw new Error(`Pluggy respondeu ${r.status}${msg ? ': ' + String(msg).slice(0, 160) : ''}.`);
+  }
   return r.json();
 }
 
@@ -85,9 +88,11 @@ async function transacoes(itemId: string, de: string) {
   const saida = { conexao: info, contas: [] as unknown[], transacoes: [] as unknown[] };
   for (const c of contas) {
     saida.contas.push({ id: c.id, tipo: c.type, subtipo: c.subtype, nome: c.marketingName || c.name, numero: c.number, saldo: c.balance });
-    for (let pagina = 1, total = 1; pagina <= total && pagina <= 40; pagina++) {
-      const r = await pluggy(`/transactions?accountId=${c.id}&from=${de}&pageSize=500&page=${pagina}`);
-      total = r.totalPages || 1;
+    // /v2/transactions: paginação por cursor; "next" é a query pronta da próxima página (null = acabou).
+    let proxima: string | null = `?accountId=${c.id}&dateFrom=${de}`;
+    for (let pagina = 0; proxima && pagina < 40; pagina++) {
+      const r = await pluggy(`/v2/transactions${proxima}`);
+      proxima = r.next || null;
       for (const t of r.results || []) {
         saida.transacoes.push({
           id: t.id, contaId: c.id, data: t.date, descricao: t.description || t.descriptionRaw || '',
