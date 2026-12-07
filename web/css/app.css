@@ -664,3 +664,4 @@ body[data-modo="auth"] { padding-bottom: 0; background: var(--gradiente-marinho)
 }
 .campo-fatura { max-width: 560px; margin-top: 4px; }
 .rel-fatura { margin: 4px 0 8px; }
+.fatura-acoes { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0 2px; font-size: 13px; }

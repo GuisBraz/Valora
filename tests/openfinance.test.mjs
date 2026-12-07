@@ -15,12 +15,14 @@ const resposta = {
     { id: 't4', contaId: 'c2', data: '2026-12-06T15:30:00.000Z', descricao: 'LOJA X', valor: 99, tipo: 'DEBIT', situacao: 'PENDING' },
     { id: 't5', contaId: 'c2', data: '2026-12-02T03:00:00.000Z', descricao: 'Pagamento recebido', valor: -2310.55, tipo: 'CREDIT', situacao: 'POSTED' },
     { id: 't6', contaId: 'c2', data: '2026-12-03T03:00:00.000Z', descricao: 'CURSO ONLINE', valor: 120, tipo: 'DEBIT', situacao: 'POSTED', parcela: '2/6' },
+    { id: 't7', contaId: 'c1', data: '2026-12-06T03:00:00.000Z', descricao: 'TED A CONFIRMAR', valor: -40, tipo: 'DEBIT', situacao: 'PENDING' },
   ],
 };
 
 test('converte tipos, contas, valores e datas', () => {
   const l = converter(resposta, 'Nubank');
-  assert.equal(l.length, 5, 'pendente fica de fora');
+  assert.equal(l.length, 6, 'pendente da conta fica de fora; a do cartão entra marcada');
+  assert.equal(l.find(x => x.idExterno === 'pluggy-t4').pendente, true);
   const t1 = l.find(x => x.idExterno === 'pluggy-t1');
   assert.deepEqual(t1, { idExterno: 'pluggy-t1', data: '2026-12-05', descricao: 'SALARIO EMPRESA', valor: 5200, tipo: 'entrada', conta: 'Nubank' });
   const t2 = l.find(x => x.idExterno === 'pluggy-t2');
@@ -53,11 +55,26 @@ test('buscar de novo não duplica no store', async () => {
   const l = converter(resposta, 'Nubank');
   const a = store.importarTransacoes(l);
   const b = store.importarTransacoes(l);
-  assert.equal(a.novas, 5);
+  assert.equal(a.novas, 6);
   assert.equal(b.novas, 0);
   const shell = store.dados().transacoes.find(t => t.id === 'of-pluggy-t3');
   assert.equal(shell.categoria, 'Moto', 'regra fixa POSTO/SHELL → Moto');
   assert.equal(store.dados().transacoes.find(t => t.id === 'of-pluggy-t5').categoria, store.NAO_CONTAR, 'pagamento da fatura não conta');
+});
+
+test('compra pendente do cartão é trocada pela confirmada e some se o banco não mandar mais', async () => {
+  const store = await import('../web/js/store.js?pend');
+  const pend = { idExterno: 'p1', data: '2026-12-04', descricao: 'PICPAY*LOJA', valor: 20.93, tipo: 'saida', conta: 'Cartão Santander', pendente: true };
+  store.importarTransacoes([pend]);
+  store.salvarTransacao({ id: 'of-p1', categoria: 'Mercado', categoriaManual: true });
+  store.importarTransacoes([{ ...pend, idExterno: 'p1-ok', data: '2026-12-05', pendente: false }]);
+  const ts = store.dados().transacoes.filter(t => t.conta === 'Cartão Santander');
+  assert.deepEqual(ts.map(t => t.id), ['of-p1-ok']);
+  assert.equal(ts[0].categoria, 'Mercado', 'mantém a categoria escolhida na pendente');
+  store.importarTransacoes([{ ...pend, idExterno: 'p2', data: '2026-12-06' }]);
+  store.importarTransacoes([], { contas: ['Cartão Santander'], desde: '2026-12-01' });
+  assert.ok(!store.dados().transacoes.some(t => t.id === 'of-p2'), 'pendente cancelada sai');
+  assert.ok(store.dados().transacoes.some(t => t.id === 'of-p1-ok'), 'confirmada fica');
 });
 
 test('remover dados de exemplo mantém os lançamentos reais do banco', async () => {

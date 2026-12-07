@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.4.1';
+const VERSAO = '2.4.2';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -23,11 +23,12 @@ function itemTransacao(t) {
     : t.virtual ? '<span class="tag">boleto</span>'
     : mesRef !== t.data.slice(0, 7) ? `<span class="tag">${store.parteSalario(t) === 'adiantamento' ? 'adiantamento · ' : ''}entra em ${esc(mesCurto(mesRef).toLowerCase())}</span>`
     : ehReserva(t.categoria) ? '<span class="tag">investimento</span>' : '';
+  const pend = t.pendente ? '<span class="tag">pendente no banco</span>' : '';
   return `<button class="item ${!contaNoCaixa(t) ? 'riscado' : ''}" data-acao="editar-transacao" data-id="${esc(t.id)}">
     <span class="item-icone" style="background:${cor}">${fatura ? 'FA' : esc(iniciais(nomeCat(t.categoria)))}</span>
     <span class="item-meio">
       <span class="item-desc">${esc(t.descricao)}</span>
-      <span class="item-sub">${fatura ? 'Pagamento de fatura' : esc(nomeCat(t.categoria))} · ${esc(t.conta || '')} · ${dataCurta(t.data)}${tag}</span>
+      <span class="item-sub">${fatura ? 'Pagamento de fatura' : esc(nomeCat(t.categoria))} · ${esc(t.conta || '')} · ${dataCurta(t.data)}${tag}${pend}</span>
     </span>
     <span class="item-valor ${t.tipo === 'entrada' ? 'pos' : ''}">${sinal}${brl(t.valor)}</span>
   </button>`;
@@ -311,13 +312,6 @@ export const movimentosDoMes = estado => {
 };
 
 // ---------- Faturas do cartão (dentro de Entradas e saídas) ----------
-function itemPendente(p) {
-  return `<div class="item pendente">
-    <span class="item-icone" style="background:var(--linha);color:var(--sub)">…</span>
-    <span class="item-meio"><span class="item-desc">${esc(p.descricao)}</span><span class="item-sub">${dataCurta(p.data)}<span class="tag">pendente no banco</span></span></span>
-    <span class="item-valor">${p.tipo === 'saida' ? '− ' : '+ '}${brl(p.valor)}</span>
-  </div>`;
-}
 
 /** "Fatura de novembro · fecha 08/12 · vence 15/12 · aberta" */
 export function rotuloFatura(f) {
@@ -340,7 +334,8 @@ function paginaFaturas(estado, abas) {
 
   const cartao = f => {
     const i = f.info || {};
-    const soma = f.total + f.totalPendentes;
+    const soma = f.total;
+    const semDatas = !i.fechamento;
     const falta = f.totalBanco != null ? Math.round((f.totalBanco - soma) * 100) / 100 : 0;
     return `<section class="fatura">
       <header class="fatura-cab">
@@ -349,9 +344,17 @@ function paginaFaturas(estado, abas) {
         ${f.totalBanco != null ? `<div class="fatura-total"><span>${f.aberta ? 'Banco informa agora' : 'Total no banco'}</span><b>${brl(f.totalBanco)}</b></div>` : ''}
         ${i.limite != null ? `<div class="fatura-total"><span>Limite</span><b>${brl(i.limite)}</b>${i.disponivel != null ? `<small>${brl(i.disponivel)} livre</small>` : ''}</div>` : ''}
       </header>
+      <div class="fatura-acoes">
+        ${f.pendentes ? `<span class="sub">${f.pendentes} ${f.pendentes === 1 ? 'compra pendente' : 'compras pendentes'} no banco (${brl(f.totalPendentes)})</span>` : '<span></span>'}
+        <span class="botoes">
+          <button class="botao sec peq" data-acao="datas-cartao" data-conta="${esc(f.conta)}">Datas do cartão</button>
+          <button class="botao sec peq" data-acao="baixar-fatura" data-conta="${esc(f.conta)}" data-chave="${esc(f.chave)}" ${f.itens.length ? '' : 'disabled'}>Baixar planilha</button>
+        </span>
+      </div>
+      ${semDatas ? `<p class="nota fatura-aviso">O banco não informou o dia de fechamento deste cartão, então as faturas estão separadas por mês do calendário. Clique em <b>Datas do cartão</b> e informe o dia de fechamento e de vencimento.</p>` : ''}
       ${falta > 1 ? `<p class="nota fatura-aviso">O banco informa ${brl(falta)} a mais do que os itens que ele mandou. Essas compras ainda não chegaram item a item pelo Open Finance.</p>` : ''}
-      <div class="lista">${filtra(f.itens).map(itemTransacao).join('')}${filtra(f.pendentes).map(itemPendente).join('')}</div>
-      ${!f.itens.length && !f.pendentes.length ? '<div class="vazio">O banco ainda não mandou os itens desta fatura.</div>' : ''}
+      <div class="lista">${filtra(f.itens).map(itemTransacao).join('')}</div>
+      ${!f.itens.length ? '<div class="vazio">O banco ainda não mandou os itens desta fatura.</div>' : ''}
     </section>`;
   };
 
@@ -556,7 +559,7 @@ function linhaConexao(c, estado) {
       <b>${esc(c.nome)}</b>${c.banco && c.banco !== c.nome ? ` <small class="sub">${esc(c.banco)}</small>` : ''}
       <small class="${c.ultimoErro ? 'neg' : ok ? 'pos' : 'status-amarelo'}">${buscando ? 'Buscando…' : esc(c.ultimoErro || nomeStatus(c.status))}</small>
       <small class="sub">Última busca ${haQuanto(c.ultimaBusca)}${c.atualizadoNoBanco ? ` · banco atualizado ${haQuanto(c.atualizadoNoBanco)}` : ''}${c.ultimasNovas != null ? ` · ${c.ultimasNovas} ${c.ultimasNovas === 1 ? 'novo' : 'novos'} na última busca` : ''}</small>
-      ${(c.contas || []).length ? `<span class="conexao-contas">${c.contas.map(k => `<span>${esc(k.nome)}${k.saldo != null ? ` <b>${brl(k.saldo)}</b>` : ''}${k.recebidos != null ? `<small class="sub">${k.recebidos} ${k.recebidos === 1 ? 'lançamento' : 'lançamentos'} na busca${k.pendentes ? ` · ${k.pendentes} pendentes (entram quando o banco confirmar)` : ''}${k.de ? ` · ${dataCurta(k.de)} a ${dataCurta(k.ate)}` : ''}</small>` : ''}</span>`).join('')}</span>` : ''}
+      ${(c.contas || []).length ? `<span class="conexao-contas">${c.contas.map(k => `<span>${esc(k.nome)}${k.saldo != null ? ` <b>${brl(k.saldo)}</b>` : ''}${k.recebidos != null ? `<small class="sub">${k.recebidos} ${k.recebidos === 1 ? 'lançamento' : 'lançamentos'} na busca${k.pendentes ? ` · ${k.pendentes} pendentes${k.cartao ? '' : ' (entram quando o banco confirmar)'}` : ''}${k.de ? ` · ${dataCurta(k.de)} a ${dataCurta(k.ate)}` : ''}</small>` : ''}</span>`).join('')}</span>` : ''}
     </span>
     <span class="botoes">
       <button class="botao sec peq" data-acao="buscar-conexao" data-id="${esc(c.id)}" ${buscando ? 'disabled' : ''}>${buscando ? 'Buscando…' : '↻ Buscar'}</button>
@@ -612,7 +615,7 @@ export function relatorios(estado) {
     </div>
     ${filtroFatura(f)}
     <label class="check"><input type="checkbox" name="incluirNaoContar" form="form-rel" ${f.incluirNaoContar ? 'checked' : ''} id="rel-naocontar"><span>Incluir movimentos marcados como “Não contar” (pagamento de fatura, transferências)</span></label>
-    ${rel.fatura ? `<div class="info-banco rel-fatura"><b>${esc(rel.fatura.conta)} · ${rotuloFatura(rel.fatura)}</b>Itens ${brl(rel.fatura.total)}${rel.fatura.totalPendentes ? ` + ${brl(rel.fatura.totalPendentes)} pendentes` : ''}${rel.fatura.totalBanco != null ? ` · ${rel.fatura.aberta ? 'banco informa agora' : 'total no banco'} ${brl(rel.fatura.totalBanco)}` : ''}. O período (De/Até) não vale com uma fatura escolhida.</div>` : ''}
+    ${rel.fatura ? `<div class="info-banco rel-fatura"><b>${esc(rel.fatura.conta)} · ${rotuloFatura(rel.fatura)}</b>Itens ${brl(rel.fatura.total)}${rel.fatura.pendentes ? ` (${brl(rel.fatura.totalPendentes)} pendentes no banco)` : ''}${rel.fatura.totalBanco != null ? ` · ${rel.fatura.aberta ? 'banco informa agora' : 'total no banco'} ${brl(rel.fatura.totalBanco)}` : ''}. O período (De/Até) não vale com uma fatura escolhida.</div>` : ''}
     <div class="rel-total">
       <span>${rel.lancamentos ?? rel.linhas.length} ${(rel.lancamentos ?? rel.linhas.length) === 1 ? 'linha' : 'linhas'} · resultado <b class="${rel.total < 0 ? 'neg' : 'pos'}">${brl(rel.total)}</b></span>
       <button class="botao" data-acao="rel-baixar" ${rel.linhas.length ? '' : 'disabled'}>Baixar planilha (CSV)</button>

@@ -59,17 +59,19 @@ test('fatura do cartão: pelo fechamento, com o nome do mês das compras e filtr
   const prox = store.somarMes(mes, 1), ant = store.somarMes(mes, -1);
   store.salvarConexao({ nome: 'Nubank', itemId: 'x', contas: [{ nome: 'Cartão Nubank', cartao: true, saldo: 500, limite: 1000, disponivel: 500,
     fechamento: `${mes}-05`, vencimento: `${mes}-12`, faturas: [{ id: 'bill-1', vencimento: `${prox}-12`, total: 260 }],
-    pendentes: [{ data: dia(4), descricao: 'PENDENTE', valor: 10, tipo: 'saida' }] }] });
+  }] });
   store.importarTransacoes([
     lanc('c1', dia(3), 'MERCADO', 100, 'saida', 'Cartão Nubank'),                       // antes do fechamento (dia 5)
     lanc('c2', dia(8), 'FARMACIA', 60, 'saida', 'Cartão Nubank'),                      // depois: fatura seguinte
     lanc('c3', dia(1), 'PARCELA 2/3', 200, 'saida', 'Cartão Nubank', { faturaId: 'bill-1' }), // o banco diz qual fatura
+    lanc('c4', dia(4), 'PENDENTE', 10, 'saida', 'Cartão Nubank', { pendente: true }),
   ]);
   assert.equal(store.mesDaFatura(`${mes}-05`), ant); // fecha no começo do mês: é a fatura do mês anterior
   const aberta = store.faturasDoMes(ant).find(f => f.conta === 'Cartão Nubank');
   assert.ok(aberta.aberta);
-  assert.deepEqual(aberta.itens.map(t => t.id), ['of-pluggy-c1']);
+  assert.deepEqual(aberta.itens.map(t => t.id), ['of-pluggy-c4', 'of-pluggy-c1']);
   assert.equal(aberta.totalBanco, 500);
+  assert.equal(aberta.pendentes, 1);
   assert.equal(aberta.totalPendentes, 10);
   const seguinte = store.faturasDoMes(mes).find(f => f.conta === 'Cartão Nubank');
   assert.equal(seguinte.fechamento, `${prox}-05`);
@@ -81,6 +83,21 @@ test('fatura do cartão: pelo fechamento, com o nome do mês das compras e filtr
   assert.equal(rel.lancamentos, 2);
   assert.equal(rel.total, -260);
   assert.equal(rel.fatura.chave, `${prox}-05`);
+});
+
+test('sem datas do banco, o dia de fechamento informado separa as faturas', () => {
+  base();
+  store.importarTransacoes([
+    lanc('m1', '2026-11-07', 'LOJA A', 10, 'saida', 'Cartão Santander'),
+    lanc('m2', '2026-11-09', 'LOJA B', 20, 'saida', 'Cartão Santander'),
+  ]);
+  assert.equal(store.faturasDoCartao('Cartão Santander')[0].fechamento, '2026-11-30', 'sem datas: mês do calendário');
+  store.salvarDatasCartao('Cartão Santander', { fechamento: 8, vencimento: 15 });
+  const fats = store.faturasDoCartao('Cartão Santander');
+  const dez = fats.find(f => f.fechamento === '2026-12-08');
+  assert.equal(dez.mes, '2026-11'); // fecha 08/12: fatura de novembro
+  assert.deepEqual(dez.itens.map(t => t.id), ['of-pluggy-m2']);
+  assert.deepEqual(fats.find(f => f.fechamento === '2026-11-08').itens.map(t => t.id), ['of-pluggy-m1']);
 });
 
 test('relatório junta conta, poupança e cartão do mesmo banco, com subtotal', () => {

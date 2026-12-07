@@ -414,28 +414,57 @@ export function removerTransacao(id) {
 }
 
 /** Recebe transações vindas do banco (Open Finance) e junta sem duplicar. */
-export function importarTransacoes(lista) {
+/**
+ * Recebe transações vindas do banco (Open Finance) e junta sem duplicar.
+ * Compras pendentes do cartão entram marcadas; quando a confirmada chega (mesmo cartão, valor e descrição,
+ * até 5 dias de diferença) ela toma o lugar da pendente. Com { contas, desde }, as pendentes dessas contas
+ * que o banco não mandou mais nessa janela saem (foram canceladas ou confirmadas com outro id).
+ */
+export function importarTransacoes(lista, { contas = null, desde = null } = {}) {
   const existentes = new Map(d.transacoes.map(t => [t.id, t]));
+  const recebidos = new Set(lista.map(n => 'of-' + n.idExterno));
   let novas = 0, vinculadas = 0;
+  const confirmadas = [];
   for (const n of lista) {
     const id = 'of-' + n.idExterno;
     const ja = existentes.get(id);
-    if (ja) { if (n.faturaId && !ja.faturaId) ja.faturaId = n.faturaId; continue; }
+    if (ja) {
+      if (n.faturaId && !ja.faturaId) ja.faturaId = n.faturaId;
+      if (ja.pendente && !n.pendente) delete ja.pendente;
+      continue;
+    }
     const t = {
       id, origem: 'banco',
       data: n.data, descricao: n.descricao, valor: centavos(Math.abs(n.valor)),
       tipo: n.tipo, conta: n.conta || 'Banco',
       categoria: categorizar(n.descricao, n.tipo, n.conta),
       ...(n.faturaId ? { faturaId: n.faturaId } : {}),
+      ...(n.pendente ? { pendente: true } : {}),
     };
+    if (!t.pendente) confirmadas.push(t);
     d.transacoes.push(t);
     existentes.set(id, t);
     novas++;
     if (tentarVincularBoleto(t)) vinculadas++;
   }
+  // a confirmada substitui a pendente igual (guarda a categoria escolhida à mão)
+  let substituidas = 0;
+  for (const t of confirmadas) {
+    const p = d.transacoes.find(x => x.pendente && x.id !== t.id && !recebidos.has(x.id) && x.conta === t.conta && x.tipo === t.tipo
+      && Math.abs(x.valor - t.valor) < 0.005 && normalizar(x.descricao) === normalizar(t.descricao) && diasEntre(x.data, t.data) <= 5);
+    if (!p) continue;
+    if (p.categoriaManual) { t.categoria = p.categoria; t.categoriaManual = true; }
+    d.transacoes = d.transacoes.filter(x => x !== p);
+    substituidas++;
+  }
+  if (contas && desde) {
+    const antes = d.transacoes.length;
+    d.transacoes = d.transacoes.filter(x => !(x.pendente && contas.includes(x.conta) && x.data >= desde && !recebidos.has(x.id)));
+    substituidas += antes - d.transacoes.length;
+  }
   const transferencias = novas ? casarTransferencias() : 0;
   salvar();
-  return { novas, vinculadas, transferencias };
+  return { novas: Math.max(0, novas - substituidas), vinculadas, transferencias };
 }
 
 /** Se uma saída tem o mesmo valor de um boleto do mês ainda sem vínculo, considera o boleto pago por ela. */
@@ -637,8 +666,32 @@ export function salarioDoMes(mes) {
 }
 
 // ---------- faturas de cartão ----------
-/** O que o banco informou do cartão na última busca (limite, fechamento, vencimento, faturas, pendentes). */
-export const infoCartao = conta => conexoes().flatMap(c => c.contas || []).find(k => k.cartao && k.nome === conta) || null;
+/** Dias de fechamento e vencimento informados por você (quando o banco não manda). */
+export const datasCartao = conta => d.config.cartoes?.[conta] || null;
+export function salvarDatasCartao(conta, { fechamento, vencimento }) {
+  const dia = v => Math.min(31, Math.max(1, Number(v) || 0)) || null;
+  d.config.cartoes = { ...(d.config.cartoes || {}), [conta]: { fechamento: dia(fechamento), vencimento: dia(vencimento) } };
+  if (!d.config.cartoes[conta].fechamento) delete d.config.cartoes[conta];
+  salvar();
+}
+/**
+ * O que se sabe do cartão: o que o banco informou na última busca (limite, fechamento, vencimento, faturas).
+ * Sem o fechamento do banco, usa o dia que você informou: a fatura aberta é a que fecha no próximo dia X.
+ */
+export function infoCartao(conta) {
+  const k = conexoes().flatMap(c => c.contas || []).find(x => x.cartao && x.nome === conta) || null;
+  const c = datasCartao(conta);
+  if (k?.fechamento || !c?.fechamento) return k;
+  const hoje = hojeISO();
+  let fech = dataNoMes(hoje.slice(0, 7), c.fechamento);
+  if (fech < hoje) fech = dataNoMes(somarMes(hoje.slice(0, 7), 1), c.fechamento);
+  let venc = null;
+  if (c.vencimento) {
+    venc = dataNoMes(fech.slice(0, 7), c.vencimento);
+    if (venc <= fech) venc = dataNoMes(somarMes(fech.slice(0, 7), 1), c.vencimento);
+  }
+  return { ...(k || { nome: conta, cartao: true }), fechamento: fech, vencimento: venc, faturas: k?.faturas || [], datasManuais: true };
+}
 
 const diaDe = iso => Number(iso.slice(8, 10));
 const dataNoMes = (mes, dia) => `${mes}-${pad(Math.min(dia, diasNoMes(mes)))}`;
@@ -675,7 +728,7 @@ export function faturasDoCartao(conta) {
   const sinal = t => (t.tipo === 'saida' ? t.valor : -t.valor);
   const g = new Map();
   const pegar = chave => {
-    if (!g.has(chave)) g.set(chave, { conta, banco: bancoDaConta(conta), info, chave, fechamento: chave, mes: mesDaFatura(chave), itens: [], pendentes: [], totalBanco: null, vencimento: null, aberta: false });
+    if (!g.has(chave)) g.set(chave, { conta, banco: bancoDaConta(conta), info, chave, fechamento: chave, mes: mesDaFatura(chave), itens: [], totalBanco: null, vencimento: null, aberta: false });
     return g.get(chave);
   };
   for (const t of d.transacoes) if (t.conta === conta) pegar(fechamentoDaFatura(t, info)).itens.push(t);
@@ -687,18 +740,15 @@ export function faturasDoCartao(conta) {
     const x = pegar(info.fechamento);
     x.aberta = true;
     x.vencimento = x.vencimento || info.vencimento;
-    if (typeof info.saldo === 'number' && x.totalBanco == null) x.totalBanco = info.saldo;
-    x.pendentes = info.pendentes || [];
-  } else {
-    // sem o fechamento do banco, os pendentes ficam na fatura que ainda não fechou
-    for (const p of info?.pendentes || []) pegar(fechamentoDaFatura({ ...p, conta }, info)).pendentes.push(p);
+    if (typeof info.saldo === 'number' && x.totalBanco == null && !info.datasManuais) x.totalBanco = info.saldo;
   }
   return [...g.values()].map(x => {
     x.itens.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
     if (!x.vencimento && info?.fechamento) x.vencimento = somarDias(x.fechamento, cicloDoCartao(info));
     if (!info?.fechamento) x.aberta = x.fechamento >= hojeISO();
     x.total = centavos(soma(x.itens.filter(t => t.categoria !== NAO_CONTAR), sinal));
-    x.totalPendentes = centavos(soma(x.pendentes, sinal));
+    x.pendentes = x.itens.filter(t => t.pendente).length;
+    x.totalPendentes = centavos(soma(x.itens.filter(t => t.pendente && t.categoria !== NAO_CONTAR), sinal));
     return x;
   }).sort((a, b) => b.chave.localeCompare(a.chave));
 }
@@ -713,7 +763,7 @@ export function cartoes() {
 /** As faturas "do mês" (a de novembro fecha no começo de dezembro), uma por cartão. */
 export function faturasDoMes(mes) {
   return cartoes().flatMap(c => faturasDoCartao(c).filter(f => f.mes === mes))
-    .filter(f => f.itens.length || f.pendentes.length || f.totalBanco != null);
+    .filter(f => f.itens.length || f.totalBanco != null);
 }
 
 // ---------- backup ----------

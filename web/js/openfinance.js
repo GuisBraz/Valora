@@ -19,7 +19,7 @@ export function nomeDaConta(conta, nomeConexao, contas) {
 /**
  * Converte a resposta do intermediário em lançamentos para store.importarTransacoes().
  * - DEBIT = saída, CREDIT = entrada (vale para conta e cartão; no cartão, CREDIT é pagamento/estorno).
- * - Lançamentos ainda "pendentes" ficam de fora (o id muda quando confirmam e duplicaria).
+ * - Pendentes: só os do cartão entram (marcados); os da conta ficam de fora.
  * - idExterno estável = id da Pluggy, então buscar de novo não duplica.
  */
 export function converter(resposta, nomeConexao) {
@@ -27,10 +27,13 @@ export function converter(resposta, nomeConexao) {
   const porId = new Map(contas.map(c => [c.id, c]));
   const out = [];
   for (const t of resposta.transacoes || []) {
-    if (t.situacao === 'PENDING') continue;
+    const conta = porId.get(t.contaId);
+    // no cartão, o Santander manda até as compras já feitas como "pendentes": entram marcadas e o Valora
+    // troca pela confirmada quando ela chegar. Na conta corrente, pendente fica de fora.
+    const pendente = t.situacao === 'PENDING';
+    if (pendente && conta?.tipo !== 'CREDIT') continue;
     const valor = Math.abs(Number(t.valor) || 0);
     if (!valor) continue;
-    const conta = porId.get(t.contaId);
     const tipo = t.tipo === 'CREDIT' ? 'entrada' : t.tipo === 'DEBIT' ? 'saida' : (Number(t.valor) < 0 ? 'saida' : 'entrada');
     const descricao = (t.descricao || 'Sem descrição').replace(/\s+/g, ' ').trim() + (t.parcela && !/\d+\/\d+/.test(t.descricao || '') ? ` (${t.parcela})` : '');
     out.push({
@@ -41,6 +44,7 @@ export function converter(resposta, nomeConexao) {
       tipo,
       conta: conta ? nomeDaConta(conta, nomeConexao, contas) : nomeConexao,
       ...(t.faturaId ? { faturaId: t.faturaId } : {}),
+      ...(pendente ? { pendente: true } : {}),
     });
   }
   return out;
@@ -49,7 +53,7 @@ export function converter(resposta, nomeConexao) {
 const diaOuNada = v => (v ? diaBR(v) : null);
 /**
  * Por conta: quantos lançamentos a Pluggy mandou, quantos pendentes e de que datas.
- * Nos cartões guarda também limite, fechamento, vencimento, as faturas e os pendentes (entram só na tela da fatura).
+ * Nos cartões guarda também limite, fechamento, vencimento e as faturas.
  */
 export function resumoContas(resposta, nomeConexao) {
   const contas = resposta.contas || [];
@@ -71,10 +75,6 @@ export function resumoContas(resposta, nomeConexao) {
         disponivel: typeof c.disponivel === 'number' ? c.disponivel : null,
         fechamento: diaOuNada(c.fechamento), vencimento: diaOuNada(c.vencimento),
         faturas: (k.faturas || []).map(f => ({ id: f.id, vencimento: diaOuNada(f.vencimento), total: Number(f.total) || 0 })).filter(f => f.vencimento),
-        pendentes: pend.map(t => ({
-          data: diaBR(t.data), descricao: (t.descricao || 'Sem descrição').replace(/\s+/g, ' ').trim(),
-          valor: Math.abs(Number(t.valor) || 0), tipo: t.tipo === 'CREDIT' ? 'entrada' : 'saida',
-        })).filter(t => t.valor),
       } : {}),
     };
   });

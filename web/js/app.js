@@ -271,6 +271,19 @@ function formRegra() {
   });
 }
 
+function formDatasCartao(conta) {
+  const c = store.datasCartao(conta) || {};
+  const banco = store.conexoes().flatMap(x => x.contas || []).find(k => k.nome === conta);
+  abrirFolha(`<h3>Datas do ${esc(conta)}</h3>
+    <p class="nota">${banco?.fechamento ? `O banco informou fechamento em ${dataCurta(banco.fechamento)}; essa informação vale mais que a sua.` : 'O banco não informou as datas deste cartão pelo Open Finance. Com o dia de fechamento, o Valora separa cada compra na fatura certa.'}</p>
+    <div class="lado">
+      <label class="campo"><span>Fecha no dia</span><input name="fechamento" type="number" min="1" max="31" inputmode="numeric" value="${c.fechamento || ''}" placeholder="ex.: 8"></label>
+      <label class="campo"><span>Vence no dia</span><input name="vencimento" type="number" min="1" max="31" inputmode="numeric" value="${c.vencimento || ''}" placeholder="ex.: 15"></label>
+    </div>
+    <p class="nota">Se o fechamento varia (ex.: entre 5 e 10), use o dia mais comum. Compras feitas perto dele podem cair na fatura vizinha.</p>
+    <button class="botao largo" data-acao="salvar-datas-cartao" data-conta="${esc(conta)}">Salvar</button>`);
+}
+
 function formRegrasLote() {
   const cats = [...store.dados().categorias.saida, ...store.dados().categorias.entrada].map(c => c.nome);
   abrirFolha(`<h3>Colar várias regras</h3>
@@ -419,11 +432,12 @@ async function buscarConexao(id, { silencioso = false, completo = false } = {}) 
     const de = completo ? openfinance.buscarDesde({}) : openfinance.buscarDesde(c);
     const resp = await openfinance.chamar(sessao.nuvem, { acao: 'transacoes', itemId: c.itemId, de });
     if (!sessao.aberta) return null; // bloqueou no meio da busca: não mexe nos dados
-    const r = store.importarTransacoes(openfinance.converter(resp, c.nome));
+    const contas = openfinance.resumoContas(resp, c.nome);
+    const r = store.importarTransacoes(openfinance.converter(resp, c.nome), { contas: contas.map(k => k.nome), desde: de });
     store.salvarConexao({
       id, banco: resp.conexao.banco, status: resp.conexao.status, atualizadoNoBanco: resp.conexao.atualizadoEm,
       ultimaBusca: new Date().toISOString(), ultimaTentativa: new Date().toISOString(), ultimoErro: null, ultimasNovas: r.novas,
-      contas: openfinance.resumoContas(resp, c.nome), buscouDesde: de,
+      contas, buscouDesde: de,
     });
     if (!silencioso || r.novas) aviso(`${c.nome}: ${r.novas ? `${r.novas} ${r.novas === 1 ? 'lançamento novo' : 'lançamentos novos'}` : 'nada novo'}${r.vinculadas ? ` · ${r.vinculadas} boleto(s) pago(s)` : ''}`);
     return r;
@@ -518,6 +532,22 @@ const acoes = {
     for (const c of store.conexoes()) await buscarConexao(c.id);
   },
   'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); window.scrollTo(0, 0); },
+  'datas-cartao': el => formDatasCartao(el.dataset.conta),
+  'salvar-datas-cartao': el => {
+    const f = lerForm(folhaCorpo);
+    store.salvarDatasCartao(el.dataset.conta, { fechamento: f.fechamento, vencimento: f.vencimento });
+    fecharFolha(); aviso('Datas do cartão salvas');
+  },
+  'baixar-fatura': el => {
+    const f = store.faturasDoCartao(el.dataset.conta).find(x => x.chave === el.dataset.chave);
+    if (!f) return;
+    const sinal = t => (t.tipo === 'saida' ? -t.valor : t.valor);
+    const linhas = [...f.itens].sort((a, b) => a.data.localeCompare(b.data))
+      .map(t => [t.data, t.descricao, t.categoria === NAO_CONTAR ? 'Não contar' : t.categoria || 'A classificar', t.pendente ? 'Pendente' : 'Confirmada', Math.round(sinal(t) * 100) / 100]);
+    linhas.push(['', `Total (${paginas.rotuloFatura(f).replace(/<[^>]+>/g, '')})`, '', '', Math.round(-f.total * 100) / 100]);
+    const nome = `fatura-${store.normalizar(f.conta).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}-fecha-${f.fechamento}.csv`;
+    baixar(nome, store.paraCSV({ colunas: ['Data', 'Descrição', 'Categoria', 'Situação', 'Valor'], linhas, numericas: [4] }), 'text/csv');
+  },
   'aba-config': el => {
     estado.cfgAba = el.dataset.aba;
     try { localStorage.setItem('valora:cfg', estado.cfgAba); } catch { /* ok */ }
