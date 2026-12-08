@@ -83,8 +83,9 @@ aoTrocarTema(() => {
 });
 
 // ---------- folha (formulários) ----------
-function abrirFolha(html, aoMontar) {
+function abrirFolha(html, aoMontar, { larga = false } = {}) {
   esconderDica();
+  folhaCorpo.classList.toggle('larga', larga);
   folhaCorpo.innerHTML = html;
   folha.hidden = false;
   aoMontar?.(folhaCorpo);
@@ -496,6 +497,55 @@ function ligarBuscaAutomatica(s) {
   relogioBusca = setInterval(() => { if (sessao === s && s.aberta) buscarAoAbrir(); else clearInterval(relogioBusca); }, 60_000);
 }
 
+/** Lista do que entra em cada número do resumo do mês: descrição, categoria, valor e banco. */
+const PARTES_RESUMO = {
+  entradas: 'Entradas', saidas: 'Saídas', cartoes: 'Cartões', boletos: 'Boletos',
+  transferencias: 'Pix e transferências', guardado: 'Guardado', saldo: 'Saldo do mês',
+};
+function verResumo(parte) {
+  const r = store.resumo(estado.mes);
+  const L = r.listas;
+  const tabela = (lista, titulo, total, sinal = '') => `
+    ${titulo ? `<div class="dia resumo-sub"><span>${esc(titulo)} · ${lista.length}</span><span>${sinal}${brl(total)}</span></div>` : ''}
+    ${lista.length ? `<div class="tabela-rolagem"><table class="tabela tabela-resumo">
+      <thead><tr><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th>Banco</th></tr></thead>
+      <tbody>${[...lista].sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor).map(t => `<tr data-acao="editar-transacao" data-id="${esc(t.id)}">
+        <td><b>${esc(t.descricao)}</b><small>${dataCurta(t.data)}${t.pendente ? ' · pendente' : ''}<span class="banco-movel"> · ${esc(t.conta || '—')}</span></small></td>
+        <td>${esc(t.categoria || 'A classificar')}</td>
+        <td class="num">${brl(t.valor)}</td>
+        <td>${esc(t.conta || '—')}</td></tr>`).join('')}</tbody>
+    </table></div>` : '<div class="vazio">Nada neste mês.</div>'}`;
+  let corpo;
+  if (parte === 'saidas' || parte === 'saldo') {
+    const blocosSaida = [['cartoes', 'Cartões'], ['boletos', 'Boletos'], ['transferencias', 'Pix e transferências']]
+      .map(([k, t]) => tabela(L[k], t, r.partes[k], '− ')).join('');
+    corpo = parte === 'saldo'
+      ? `<div class="conta-calc">
+          <span>Entradas</span><span>${brl(r.entradas)}</span>
+          <span>Saídas</span><span>− ${brl(r.saidas)}</span>
+          <span class="total">Saldo do mês</span><span class="total">${brl(r.saldo)}</span>
+        </div>${tabela(L.entradas, 'Entradas', r.entradas, '+ ')}${blocosSaida}`
+      : blocosSaida;
+  } else {
+    corpo = tabela(L[parte] || [], '', 0);
+  }
+  const total = parte === 'saldo' ? r.saldo : parte === 'entradas' ? r.entradas : parte === 'saidas' ? r.saidas : parte === 'guardado' ? r.guardado : r.partes[parte];
+  const n = parte === 'saldo' ? L.entradas.length + L.saidas.length : (L[parte] || []).length;
+  const explica = {
+    entradas: 'Salários e o que você recebe de outras pessoas. O que está como “Não contar” fica fora.',
+    saidas: 'Compras dos cartões + boletos + Pix e transferências para outras pessoas. Pagamento de fatura, aplicações e cartões fora dos resumos não entram.',
+    cartoes: 'Compras dos cartões no mês (sem os cartões marcados como fora dos resumos).',
+    boletos: 'Boletos pagos no mês: os cadastrados no Valora e os pagamentos de boleto que vieram do banco.',
+    transferencias: 'Pix, transferências e outros pagamentos que saíram das suas contas para outras pessoas.',
+    guardado: 'Aplicações, RDB, CDB e poupança do mês (categoria Reserva de emergência).',
+    saldo: 'Entradas − Saídas. O que foi guardado não é saída.',
+  }[parte];
+  abrirFolha(`<h3>${esc(PARTES_RESUMO[parte] || '')} <small class="sub">${esc(nomeMes(estado.mes))}</small></h3>
+    <div class="info-banco"><b>${brl(total)}</b>${n} ${n === 1 ? 'lançamento' : 'lançamentos'} · ${explica}</div>
+    ${corpo}
+    <p class="nota">Clique num lançamento para mudar a categoria ou marcar como “Não contar”.</p>`, null, { larga: true });
+}
+
 /** Explica a conta do "Ainda posso gastar". */
 function verConta() {
   const r = store.resumo(estado.mes);
@@ -531,6 +581,7 @@ const acoes = {
   'novo': () => estado.pagina === 'config' && estado.cfgAba === 'bancos' ? formBoleto() : escolherNovo(),
   'abrir-bancos': () => abrirBancos(),
   'ver-categoria': el => verCategoria(el.dataset.nome),
+  'ver-resumo': el => verResumo(el.dataset.parte),
   'fat-cartao': el => { estado.fat = { conta: el.dataset.conta, chave: '', busca: '' }; render(); },
   'fat-escolher': el => { estado.fat.chave = el.dataset.chave; estado.fat.busca = ''; render(); },
   'nova-transacao': el => formTransacao({ tipo: el.dataset.tipo }),

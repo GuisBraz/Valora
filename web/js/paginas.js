@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.7';
+const VERSAO = '2.7.1';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -119,19 +119,19 @@ export function inicio(estado) {
       <div class="kpi-sub">${r.porDia != null ? (r.disponivel > 0 ? `≈ ${brl(r.porDia)} por dia · ${r.diasRestantes} ${r.diasRestantes === 1 ? 'dia' : 'dias'}` : 'Já passou do que entra') : nomeMes(estado.mes)}</div>
       <button class="kpi-mais" data-acao="ver-conta">Como é calculado</button>
     </section>
-    <section class="kpi">
+    <section class="kpi clicavel" data-acao="ver-resumo" data-parte="entradas" title="Ver os lançamentos">
       <div class="kpi-rotulo"><i class="leg s1"></i>Entradas</div>
       <div class="kpi-valor">${brl(r.entradas)}</div>
       <div class="kpi-sub">${setaVar(variacao(r.entradas, ant?.entradas))} vs ${mesCurto(ant.mes)}</div>
       <div class="spark" data-spark="entradas"></div>
     </section>
-    <section class="kpi">
+    <section class="kpi clicavel" data-acao="ver-resumo" data-parte="saidas" title="Ver os lançamentos">
       <div class="kpi-rotulo"><i class="leg s2"></i>Saídas</div>
       <div class="kpi-valor">${brl(r.saidas)}</div>
       <div class="kpi-sub">${setaVar(variacao(r.saidas, ant?.saidas), true)} vs ${mesCurto(ant.mes)}${r.aPagar ? ` · ${brl(r.aPagar)} a pagar` : ''}</div>
       <div class="spark" data-spark="saidas"></div>
     </section>
-    <section class="kpi">
+    <section class="kpi clicavel" data-acao="ver-resumo" data-parte="saldo" title="Ver os lançamentos">
       <div class="kpi-rotulo"><i class="leg s3"></i>Saldo do mês</div>
       <div class="kpi-valor ${r.saldo < 0 ? 'neg' : ''}">${brl(r.saldo)}</div>
       <div class="kpi-sub">entradas − saídas${r.guardado ? ` · ${brl(r.guardado)} guardado` : ''}</div>
@@ -147,10 +147,10 @@ export function inicio(estado) {
 /** Fatias do resumo do mês: as saídas por tipo, o guardado e o que sobrou (o círculo inteiro são as entradas). */
 export function fatiasResumo(r) {
   const f = [
-    { nome: 'Cartões', valor: r.partes.cartoes, cor: '#f47230' },
-    { nome: 'Boletos', valor: r.partes.boletos, cor: '#f2a600' },
-    { nome: 'Pix e transferências', valor: r.partes.transferencias, cor: '#6a4ce2' },
-    { nome: 'Guardado', valor: r.guardado, cor: '#008a17' },
+    { k: 'cartoes', nome: 'Cartões', valor: r.partes.cartoes, cor: '#f47230' },
+    { k: 'boletos', nome: 'Boletos', valor: r.partes.boletos, cor: '#f2a600' },
+    { k: 'transferencias', nome: 'Pix e transferências', valor: r.partes.transferencias, cor: '#6a4ce2' },
+    { k: 'guardado', nome: 'Guardado', valor: r.guardado, cor: '#008a17' },
   ].filter(x => x.valor > 0.004);
   const sobrou = Math.round((r.entradas - r.saidas - r.guardado) * 100) / 100;
   if (sobrou > 0.004) f.push({ nome: 'Sobrou', valor: sobrou, cor: '#9fc3ef' });
@@ -163,14 +163,16 @@ function resumoRedondo(r) {
   const passou = r.saidas + r.guardado - r.entradas;
   const fora = store.cartoes().filter(store.cartaoForaDosResumos);
   return `<section class="cartao resumo-mes">
-    <div class="cartao-topo"><h2>Resumo do mês</h2><button class="link" data-pagina="movimentos">Ver lançamentos</button></div>
+    <div class="cartao-topo"><h2>Resumo do mês</h2><small class="sub">clique numa linha para ver os lançamentos</small></div>
     <div class="resumo-area">
       <div class="grafico rosca" data-grafico="rosca"></div>
       <div class="resumo-legenda">
-        <div class="rl-linha rl-total"><span>Entradas</span><b>${brl(r.entradas)}</b></div>
-        ${fatias.map(f => `<div class="rl-linha"><span><i style="background:${f.cor}"></i>${esc(f.nome)}</span><b>${brl(f.valor)}</b><small>${pct(f.valor / Math.max(1, r.entradas))}</small></div>`).join('')}
+        <button class="rl-linha rl-total" data-acao="ver-resumo" data-parte="entradas"><span>Entradas</span><b>${brl(r.entradas)}</b></button>
+        ${fatias.map(f => f.k
+          ? `<button class="rl-linha" data-acao="ver-resumo" data-parte="${f.k}"><span><i style="background:${f.cor}"></i>${esc(f.nome)}</span><b>${brl(f.valor)}</b><small>${pct(f.valor / Math.max(1, r.entradas))}</small></button>`
+          : `<div class="rl-linha"><span><i style="background:${f.cor}"></i>${esc(f.nome)}</span><b>${brl(f.valor)}</b><small>${pct(f.valor / Math.max(1, r.entradas))}</small></div>`).join('')}
         ${passou > 0.004 ? `<div class="rl-linha neg"><span><i style="background:var(--vermelho, #e0453a)"></i>Passou das entradas</span><b>${brl(passou)}</b><small></small></div>` : ''}
-        <div class="rl-linha rl-total"><span>Saldo do mês <small>entradas − saídas</small></span><b class="${r.saldo < 0 ? 'neg' : 'pos'}">${brl(r.saldo)}</b></div>
+        <button class="rl-linha rl-total" data-acao="ver-resumo" data-parte="saldo"><span>Saldo do mês <small>entradas − saídas</small></span><b class="${r.saldo < 0 ? 'neg' : 'pos'}">${brl(r.saldo)}</b></button>
       </div>
     </div>
     <p class="nota">Saídas = compras dos cartões + boletos + Pix e transferências para outras pessoas. O pagamento da fatura não entra (as compras já estão nos cartões) e as aplicações aparecem como Guardado.${fora.length ? ` ${esc(fora.join(', '))} ${fora.length === 1 ? 'está' : 'estão'} fora dos resumos.` : ''}</p>

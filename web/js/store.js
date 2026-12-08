@@ -612,14 +612,20 @@ export function totaisDoMes(mes, entradasLista = lancamentos(mes, 'entrada'), sa
   const contam = l => l.filter(t => t.categoria !== NAO_CONTAR && !t.foraResumo);
   const nomeReserva = d.categorias.saida.find(c => c.reserva)?.nome;
   const saidasL = contam(saidasLista).filter(t => !nomeReserva || t.categoria !== nomeReserva);
-  const cartoesV = soma(saidasL.filter(t => ehCartao(t.conta)), t => t.valor);
-  const boletosV = soma(saidasL.filter(t => !ehCartao(t.conta) && ehPagamentoBoleto(t)), t => t.valor);
-  const entradas = centavos(soma(contam(entradasLista), t => t.valor));
-  const saidas = centavos(soma(saidasL, t => t.valor));
-  const guardado = centavos(nomeReserva ? soma(contam(saidasLista).filter(t => t.categoria === nomeReserva), t => t.valor) : 0);
+  const listas = {
+    entradas: contam(entradasLista),
+    saidas: saidasL,
+    cartoes: saidasL.filter(t => ehCartao(t.conta)),
+    boletos: saidasL.filter(t => !ehCartao(t.conta) && ehPagamentoBoleto(t)),
+    transferencias: saidasL.filter(t => !ehCartao(t.conta) && !ehPagamentoBoleto(t)),
+    guardado: nomeReserva ? contam(saidasLista).filter(t => t.categoria === nomeReserva) : [],
+  };
+  const total = k => centavos(soma(listas[k], t => t.valor));
+  const entradas = total('entradas'), saidas = total('saidas'), guardado = total('guardado');
   return {
     entradas, saidas, guardado, saldo: centavos(entradas - saidas),
-    partes: { cartoes: centavos(cartoesV), boletos: centavos(boletosV), transferencias: centavos(saidas - cartoesV - boletosV) },
+    partes: { cartoes: total('cartoes'), boletos: total('boletos'), transferencias: total('transferencias') },
+    listas,
   };
 }
 
@@ -686,7 +692,7 @@ export function resumo(mes) {
   const progressoMes = ehAtual ? diaHoje / dias : (mes < hoje.slice(0, 7) ? 1 : 0);
 
   return {
-    mes, entradas, saidas, guardado, partes: tot.partes, aPagar, salarioAReceber, reserva, disponivel,
+    mes, entradas, saidas, guardado, partes: tot.partes, listas: tot.listas, aPagar, salarioAReceber, reserva, disponivel,
     saldo: tot.saldo,
     dias, diaHoje: ehAtual ? diaHoje : null, progressoMes,
     diasRestantes,

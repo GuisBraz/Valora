@@ -694,3 +694,21 @@ body[data-modo="auth"] { padding-bottom: 0; background: var(--gradiente-marinho)
   .resumo-area { grid-template-columns: 1fr; justify-items: center; gap: 18px; }
   .resumo-legenda { width: 100%; }
 }
+
+/* lista do resumo (Início → clique) */
+@media (min-width: 900px) { .folha-corpo.larga { width: min(860px, calc(100% - 32px)); } }
+@media (max-width: 899px) {
+  .tabela-resumo th:nth-child(4), .tabela-resumo td:nth-child(4) { display: none; }
+  .tabela-resumo .banco-movel { display: inline; }
+}
+.banco-movel { display: none; }
+.tabela-resumo td { white-space: normal; vertical-align: top; }
+.tabela-resumo td small { display: block; color: var(--sub); font-size: 12px; margin-top: 2px; }
+.tabela-resumo td:nth-child(3) { white-space: nowrap; }
+.tabela-resumo tbody tr { cursor: pointer; }
+.tabela-resumo tbody tr:hover td { background: var(--primaria-clara); }
+.resumo-sub { margin-top: 14px; }
+button.rl-linha { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--linha); color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 0; }
+button.rl-linha:hover { background: var(--primaria-clara); }
+.kpi.clicavel { cursor: pointer; }
+.kpi.clicavel:hover .kpi-rotulo { color: var(--primaria); }
