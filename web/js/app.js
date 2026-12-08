@@ -14,32 +14,30 @@ const folha = $('#folha');
 const folhaCorpo = folha.querySelector('.folha-corpo');
 
 const PAGINAS = {
-  inicio: { titulo: 'Visão <em>geral</em>', render: paginas.inicio },
+  inicio: { titulo: '', nome: 'Início', render: paginas.inicio },
+  custos: { titulo: '<em>Categorias</em>', render: paginas.custos },
+  faturas: { titulo: '<em>Faturas</em>', render: paginas.faturas, semMes: true },
   movimentos: { titulo: 'Entradas e <em>saídas</em>', render: paginas.movimentos },
-  custos: { titulo: 'Custos por <em>categoria</em>', render: paginas.custos },
-  bancos: { titulo: 'Open <em>Finance</em>', render: paginas.bancos },
-  relatorios: { titulo: '<em>Relatórios</em>', render: paginas.relatorios, semMes: true },
-  config: { titulo: '<em>Configurações</em>', render: paginas.config, semMes: true },
+  // a aba Open Finance usa o mês (boletos do mês); as outras abas não
+  config: { titulo: '<em>Configurações</em>', render: paginas.config, semMes: () => estado.cfgAba !== 'bancos' },
 };
 
 const estado = {
   pagina: 'inicio',
   mes: store.mesAtual(),
   mov: { tipo: 'todos', cat: null, busca: '' },
-  rel: null,
+  fat: { conta: '', chave: '', busca: '' },
   cfgAba: 'conta',
   buscando: new Set(),   // conexões de banco sendo buscadas agora
 };
 try {
   const p = localStorage.getItem('valora:pagina');
-  if (PAGINAS[p]) estado.pagina = p;
   estado.cfgAba = localStorage.getItem('valora:cfg') || 'conta';
+  if (PAGINAS[p]) estado.pagina = p;
+  else if (p === 'bancos') { estado.pagina = 'config'; estado.cfgAba = 'bancos'; }
+  else if (p === 'relatorios') estado.pagina = 'faturas';
   if (localStorage.getItem('valora:lateral') === 'fechada') document.body.classList.add('lateral-fechada');
 } catch { /* ok */ }
-
-function relatorioPadrao(mes = estado.mes) {
-  return { de: `${mes}-01`, ate: `${mes}-${String(store.diasNoMes(mes)).padStart(2, '0')}`, tipo: 'todos', agrupar: 'detalhado', bancos: [], fatura: '', incluirNaoContar: false };
-}
 
 export function aviso(msg) {
   const el = $('#aviso');
@@ -54,13 +52,12 @@ function render() {
     if (b.closest('.menu, .abas')) b.classList.toggle('ativa', b.dataset.pagina === estado.pagina);
   });
   $('#titulo-pagina').innerHTML = pg.titulo;
-  document.title = `${pg.titulo.replace(/<[^>]+>/g, '')} · Valora`;
+  document.title = `${pg.nome || pg.titulo.replace(/<[^>]+>/g, '')} · Valora`;
   const nome = store.dados().config.nome;
   $('#topo-ola').textContent = nome ? `Olá, ${nome}!` : 'Olá!';
   $('#rotulo-mes').textContent = nomeMes(estado.mes);
   document.body.dataset.tela = estado.pagina;
-  document.body.classList.toggle('sem-mes', !!pg.semMes);
-  if (!estado.rel) estado.rel = relatorioPadrao();
+  document.body.classList.toggle('sem-mes', typeof pg.semMes === 'function' ? pg.semMes() : !!pg.semMes);
   esconderDica();
   conteudo.innerHTML = pg.render(estado, sessao);
   paginas.desenharGraficos(conteudo, estado);
@@ -228,6 +225,27 @@ function salvarBoletoDaFolha() {
   store.salvarBoleto({ ...formBoleto.atual, descricao: f.descricao.trim(), valor, dia: f.dia, categoria: f.categoria, repeticao: f.repeticao, parcelas: f.repeticao === 'parcelado' ? f.parcelas : 1, inicio: f.inicio || estado.mes });
   fecharFolha();
   aviso('Boleto salvo');
+}
+
+/** Categorias: o que foi pago nesta categoria no mês (data e valor de cada pagamento) e os boletos a pagar. */
+function verCategoria(nome) {
+  const r = store.resumo(estado.mes);
+  const c = r.categoriasSaida.find(x => x.nome === nome);
+  const pagos = store.lancamentos(estado.mes, 'saida').filter(t => t.categoria === nome)
+    .sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
+  const aPagar = store.boletosDoMes(estado.mes).filter(b => !b.pagamento && b.boleto.categoria === nome);
+  const total = pagos.reduce((s, t) => s + t.valor, 0);
+  abrirFolha(`<h3>${esc(nome)} <small class="sub">${esc(nomeMes(estado.mes))}</small></h3>
+    <div class="info-banco"><b>${brl(total)}</b>${pagos.length} ${pagos.length === 1 ? 'pagamento' : 'pagamentos'} no mês${c?.orcamento ? ` · estimado ${brl(c.orcamento)}` : ''}${aPagar.length ? ` · ${brl(aPagar.reduce((s, b) => s + b.valor, 0))} a pagar` : ''}</div>
+    ${pagos.length ? `<div class="lista">${pagos.map(paginas.itemTransacao).join('')}</div>` : '<div class="vazio">Nenhum pagamento nesta categoria neste mês.</div>'}
+    ${aPagar.length ? `<h4 class="sub-folha">A pagar</h4><div class="lista">${aPagar.map(paginas.itemBoleto).join('')}</div>` : ''}
+    <div class="botoes"><button class="botao sec" data-acao="editar-categoria" data-tipo="saida" data-nome="${esc(nome)}" style="flex:1">Mudar valor estimado</button></div>`);
+}
+
+function abrirBancos() {
+  estado.cfgAba = 'bancos';
+  try { localStorage.setItem('valora:cfg', 'bancos'); } catch { /* ok */ }
+  irPara('config');
 }
 
 function formCategoria(tipo, nome) {
@@ -529,7 +547,11 @@ const acoes = {
   'abrir-menu': () => document.body.classList.add('menu-aberto'),
   'fechar-menu': () => document.body.classList.remove('menu-aberto'),
   'fechar-folha': fecharFolha,
-  'novo': () => estado.pagina === 'bancos' ? formBoleto() : escolherNovo(),
+  'novo': () => estado.pagina === 'config' && estado.cfgAba === 'bancos' ? formBoleto() : escolherNovo(),
+  'abrir-bancos': () => abrirBancos(),
+  'ver-categoria': el => verCategoria(el.dataset.nome),
+  'fat-cartao': el => { estado.fat = { conta: el.dataset.conta, chave: '', busca: '' }; render(); },
+  'fat-escolher': el => { estado.fat.chave = el.dataset.chave; estado.fat.busca = ''; render(); },
   'nova-transacao': el => formTransacao({ tipo: el.dataset.tipo }),
   'novo-boleto': () => formBoleto(),
   'ver-conta': verConta,
@@ -543,7 +565,7 @@ const acoes = {
   'buscar-conexao': el => buscarConexao(el.dataset.id),
   'rebuscar-conexao': el => { fecharFolha(); buscarConexao(el.dataset.id, { completo: true }); },
   'buscar-todos': async () => {
-    if (!store.conexoes().length) return irPara('bancos');
+    if (!store.conexoes().length) return abrirBancos();
     for (const c of store.conexoes()) await buscarConexao(c.id);
   },
   'tipo-mov': el => { estado.mov.tipo = el.dataset.tipo; estado.mov.cat = null; render(); window.scrollTo(0, 0); },
@@ -679,34 +701,11 @@ const acoes = {
   'bloquear': () => aoSair?.('bloquear'),
   'sair': () => { if (confirm('Sair da conta neste aparelho?')) aoSair?.('sair'); },
   // relatórios
-  'rel-periodo': el => {
-    const p = el.dataset.p, hoje = store.hojeISO();
-    const fim = m => `${m}-${String(store.diasNoMes(m)).padStart(2, '0')}`;
-    if (p === 'mes') Object.assign(estado.rel, { de: `${estado.mes}-01`, ate: fim(estado.mes) });
-    if (p === '3m') Object.assign(estado.rel, { de: `${store.somarMes(store.mesAtual(), -2)}-01`, ate: hoje });
-    if (p === 'ano') Object.assign(estado.rel, { de: `${hoje.slice(0, 4)}-01-01`, ate: hoje });
-    if (p === 'tudo') Object.assign(estado.rel, { de: `${store.primeiroMes()}-01`, ate: fim(store.somarMes(store.mesAtual(), 12)) });
-    render();
-  },
-  'rel-banco': el => {
-    const b = el.dataset.banco, l = estado.rel.bancos;
-    estado.rel.bancos = !b ? [] : l.includes(b) ? l.filter(x => x !== b) : [...l, b];
-    estado.rel.fatura = '';
-    render();
-  },
-  'rel-baixar': () => {
-    const f = estado.rel;
-    const nome = f.fatura ? `valora-fatura-${store.normalizar(f.fatura).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}.xlsx` : `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.bancos.length === 1 ? '-' + store.normalizar(f.bancos[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.xlsx`;
-    const rel = store.relatorio(f);
-    const periodo = rel.fatura ? paginas.rotuloFatura(rel.fatura).replace(/<[^>]+>/g, '') : `${f.de.split('-').reverse().join('/')} a ${f.ate.split('-').reverse().join('/')}`;
-    const lado = [['VALOR TOTAL:', rel.total], [rel.fatura ? 'FATURA:' : 'PERÍODO:', periodo], ['BANCOS:', f.bancos.length ? f.bancos.join(', ') : 'Todos']];
-    baixar(nome, gerarXlsx({ ...rel, aba: rel.fatura ? 'Fatura' : 'Relatório', lado }), TIPO_XLSX);
-  },
   'fatura-conta': el => {
     const conta = el.dataset.conta;
-    if (store.ehCartao(conta)) { estado.mov = { tipo: 'fatura', cat: null, busca: '' }; return irPara('movimentos'); }
-    estado.rel = { ...relatorioPadrao(estado.mes), bancos: [store.bancoDaConta(conta)] };
-    irPara('relatorios');
+    if (store.ehCartao(conta)) { estado.fat = { conta, chave: '', busca: '' }; return irPara('faturas'); }
+    estado.mov = { tipo: 'todos', cat: null, busca: conta };
+    irPara('movimentos');
   },
   'exportar-backup': () => baixar(`valora-backup-${store.hojeISO()}.json`, store.exportarBackup(), 'application/json'),
   'importar-backup': () => {
@@ -719,11 +718,11 @@ const acoes = {
   },
   'exemplo': () => {
     if (store.dados().transacoes.length && !confirm('Isso substitui seus dados atuais pelos de exemplo. Continuar?')) return;
-    store.carregarExemplo(); estado.mes = store.mesAtual(); estado.rel = null; irPara('inicio'); aviso('Dados de exemplo carregados');
+    store.carregarExemplo(); estado.mes = store.mesAtual(); irPara('inicio'); aviso('Dados de exemplo carregados');
   },
   'remover-exemplo': () => {
     if (!confirm('Remover os lançamentos e boletos de exemplo? Seus lançamentos reais, bancos conectados, categorias e regras ficam.')) return;
-    const r = store.removerExemplo(); estado.rel = null; irPara(estado.pagina || 'inicio');
+    const r = store.removerExemplo(); irPara(estado.pagina || 'inicio');
     aviso(`Exemplo removido: ${r.lancamentos} lançamentos e ${r.boletos} boletos`);
   },
   'apagar-tudo': () => { if (confirm('Apagar todos os lançamentos, boletos e ajustes da sua conta (em todos os aparelhos)?')) { store.apagarTudo(); irPara('inicio'); } },
@@ -747,20 +746,23 @@ document.addEventListener('click', e => {
 });
 // Busca nos movimentos: atualiza só a lista (sem perder o foco do campo)
 conteudo.addEventListener('input', e => {
+  if (e.target.id === 'busca-fat') {
+    estado.fat.busca = e.target.value;
+    $('#fat-detalhe').innerHTML = paginas.listaAtual(estado);
+    return;
+  }
   if (e.target.id !== 'busca-mov') return;
   estado.mov.busca = e.target.value;
   $('#mov-lista').innerHTML = paginas.listaAtual(estado);
 });
-// Filtros do relatório
-conteudo.addEventListener('change', e => {
-  const el = e.target;
-  if (!el.closest('#form-rel') && el.id !== 'rel-naocontar' && el.id !== 'rel-fatura') return;
-  const v = el.type === 'checkbox' ? el.checked : el.value;
-  if ((el.name === 'de' || el.name === 'ate') && !v) return;
-  estado.rel[el.name] = v;
-  if (estado.rel.de > estado.rel.ate) [estado.rel.de, estado.rel.ate] = [estado.rel.ate, estado.rel.de];
-  render();
-});
+// Saudação do Início: relógio a cada minuto (e troca bom dia / boa tarde / boa noite)
+setInterval(() => {
+  const ola = document.getElementById('saudacao-ola');
+  if (!ola) return;
+  const s = paginas.textoSaudacao();
+  ola.textContent = s.ola;
+  document.getElementById('saudacao-hora').textContent = s.hora;
+}, 15000);
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!folha.hidden) fecharFolha();
@@ -776,7 +778,7 @@ export function mostrarApp(s, { sair }) {
   aoSair = sair;
   if (!ligado) { store.assinar(() => { if (document.body.dataset.modo === 'app') render(); }); ligado = true; }
   estado.mes = store.mesAtual();
-  estado.rel = null;
+  estado.fat = { conta: '', chave: '', busca: '' };
   estado.buscando.clear();
   fecharFolha();
   store.migrar();
