@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14254a">
+  <meta name="robots" content="noindex">
+  <title>Baixar o Valora</title>
+  <link rel="icon" href="../icons/icone-192.png" type="image/png">
+  <link rel="stylesheet" href="../css/fontes.css">
+  <style>
+    :root { --ouro: #e0a93b; --primaria: #2453c7; --texto: #14254a; --sub: #5b6b86; --linha: #e1e8f2; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; font-family: "Inter", "Segoe UI", system-ui, sans-serif; color: #fff;
+      background: linear-gradient(165deg, #1b3160 0%, #14254a 45%, #0d1a38 100%); display: flex; flex-direction: column; align-items: center; padding: 32px 16px 48px; }
+    .topo { text-align: center; margin-bottom: 28px; }
+    .topo img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    h1 { font-family: "Plus Jakarta Sans", "Segoe UI", sans-serif; font-size: 34px; margin: 14px 0 4px; letter-spacing: .02em; }
+    .lema { color: var(--ouro); font-weight: 600; }
+    .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; width: min(760px, 100%); }
+    .cartao { background: #fff; color: var(--texto); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 12px 34px rgba(0,0,0,.25); border-top: 4px solid var(--primaria); }
+    .cartao.destaque { border-top-color: var(--ouro); }
+    .cartao h2 { margin: 0; font-family: "Plus Jakarta Sans", "Segoe UI", sans-serif; font-size: 21px; display: flex; align-items: center; gap: 10px; }
+    .cartao h2 svg { width: 26px; height: 26px; fill: none; stroke: var(--primaria); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .meta { font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; color: var(--sub); letter-spacing: .04em; }
+    .botao { display: block; text-align: center; text-decoration: none; background: var(--primaria); color: #fff; font-weight: 700; padding: 14px; border-radius: 999px; font-size: 16px; }
+    .botao:hover { filter: brightness(1.08); }
+    .botao[aria-disabled="true"] { background: #b8c4dc; pointer-events: none; }
+    ol { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; color: #33415c; }
+    .seu { font-size: 12px; font-weight: 700; color: #8a5a00; background: #fdf1d6; padding: 3px 9px; border-radius: 999px; margin-left: auto; white-space: nowrap; }
+    .rodape { margin-top: 28px; text-align: center; font-size: 14px; color: #c8d3ea; line-height: 1.7; max-width: 620px; }
+    .rodape a { color: #fff; }
+  </style>
+</head>
+<body>
+  <header class="topo">
+    <img src="../img/valora-logo.png" alt="">
+    <h1>Valora</h1>
+    <div class="lema">Controle. Planeje. Conquiste.</div>
+  </header>
+
+  <main class="grade">
+    <section class="cartao" id="android">
+      <h2><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>Celular Android</h2>
+      <div class="meta" data-meta="android">carregando…</div>
+      <a class="botao" data-baixar="android" href="../downloads/Valora.apk" download>Baixar APK</a>
+      <ol>
+        <li>Abra o arquivo baixado.</li>
+        <li>Se o celular pedir, permita <b>instalar apps desta fonte</b>.</li>
+        <li>Toque em <b>Instalar</b>. Quando houver versão nova, o app avisa ao abrir.</li>
+      </ol>
+    </section>
+
+    <section class="cartao" id="pc">
+      <h2><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Computador Windows</h2>
+      <div class="meta" data-meta="pc">carregando…</div>
+      <a class="botao" data-baixar="pc" href="../downloads/Valora.exe" download>Baixar para Windows</a>
+      <ol>
+        <li>Guarde o <b>Valora.exe</b> numa pasta sua (ex.: Documentos) e abra.</li>
+        <li>Se aparecer “O Windows protegeu o computador”, clique em <b>Mais informações → Executar assim mesmo</b>.</li>
+        <li>Ele se atualiza sozinho toda vez que abre.</li>
+      </ol>
+    </section>
+  </main>
+
+  <p class="rodape">
+    Prefere sem instalar? Use direto no navegador: <a href="../">valora-gb.web.app</a>.<br>
+    Os apps abrem o mesmo Valora do site, com os mesmos dados cifrados.
+  </p>
+  <script src="baixar.js"></script>
+</body>
+</html>

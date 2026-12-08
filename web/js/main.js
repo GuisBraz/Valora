@@ -5,6 +5,7 @@ import * as supa from './nuvem-supabase.js';
 import { criarNuvemDemo } from './nuvem-demo.js';
 import { criarSessao } from './sessao.js';
 import { mostrarApp, aviso, fecharFolha } from './app.js';
+import { verificarApp } from './atualizar-app.js';
 
 const raiz = document.getElementById('auth');
 const statusEl = document.getElementById('status-sync');
@@ -284,5 +285,6 @@ async function iniciarSupabase() {
 }
 
 iniciarSupabase().catch(e => { console.error(e); tela('entrar'); });
+verificarApp();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

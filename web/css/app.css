@@ -761,3 +761,10 @@ div.fora-resumos { padding: 10px 12px; border-radius: 10px; background: var(--bg
 .ic-dedo { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ou { display: flex; align-items: center; gap: 10px; color: var(--sub); font-size: 13px; margin: 14px 0 10px; }
 .ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: var(--linha); }
+
+/* aviso de app desatualizado */
+.aviso-app { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 80;
+  width: min(560px, calc(100% - 24px)); display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px;
+  background: var(--cartao); color: var(--texto); border: 1px solid var(--ouro); box-shadow: var(--sombra-folha); font-size: 14px; }
+.aviso-app span { flex: 1; }
+.aviso-app .botao { text-decoration: none; white-space: nowrap; }

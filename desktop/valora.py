@@ -5,14 +5,25 @@ O login e os dados (cifrados) ficam guardados na pasta do usuário, em %APPDATA%
 
 Rodar:   python valora.py
 Gerar:   python -m PyInstaller valora.spec   (sai em dist/Valora.exe)
+
+Atualização: toda vez que abre, o .exe consulta downloads/versao.json no site. Se houver versão nova,
+baixa, confere o SHA-256, troca o próprio arquivo e abre de novo (leva alguns segundos).
 """
+import hashlib
 import json
 import os
+import subprocess
 import sys
+import tempfile
+import urllib.request
 
 import webview
 
-URL = os.environ.get('VALORA_URL', 'https://valora-gb.web.app/')
+VERSAO = '1.1.0'   # versão do app de PC (o site tem a sua própria)
+SITE = os.environ.get('VALORA_URL', 'https://valora-gb.web.app/')
+URL = f"{SITE}?app=pc&v={VERSAO}"
+ARQ_VERSAO = SITE + 'downloads/versao.json'
+
 PASTA = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'Valora')
 ARQ_JANELA = os.path.join(PASTA, 'janela.json')
 PADRAO = {'largura': 1280, 'altura': 820, 'x': None, 'y': None, 'maximizada': False}
@@ -41,7 +52,59 @@ def caminho_recurso(nome):
     return os.path.join(base, nome)
 
 
+def numero(v):
+    return tuple(int(x) for x in str(v).split('.') if x.isdigit())
+
+
+def atualizar_se_preciso():
+    """Se o site tiver um Valora.exe mais novo, troca este e abre o novo. Devolve True se vai reiniciar."""
+    if not getattr(sys, 'frozen', False) or '--sem-atualizar' in sys.argv:
+        return False   # rodando pelo Python (desenvolvimento): não se atualiza
+    try:
+        with urllib.request.urlopen(ARQ_VERSAO + '?t=' + str(os.getpid()), timeout=5) as r:
+            info = json.load(r).get('pc') or {}
+        if numero(info.get('versao', '0')) <= numero(VERSAO):
+            return False
+        atual = os.path.abspath(sys.executable)
+        novo = os.path.join(tempfile.gettempdir(), 'Valora-novo.exe')
+        h = hashlib.sha256()
+        with urllib.request.urlopen(SITE + info['arquivo'], timeout=120) as r, open(novo, 'wb') as f:
+            while bloco := r.read(1 << 16):
+                h.update(bloco)
+                f.write(bloco)
+        if h.hexdigest().lower() != str(info.get('sha256', '')).lower():
+            os.remove(novo)
+            return False
+        # Um .cmd espera este processo fechar, troca o arquivo e abre a versão nova.
+        script = os.path.join(tempfile.gettempdir(), 'valora-atualizar.cmd')
+        linhas = [
+            '@echo off',
+            'set /a n=0',
+            ':tenta',
+            f'move /y "{novo}" "{atual}" >nul 2>&1 && goto ok',
+            'set /a n+=1',
+            'if %n% geq 40 goto falhou',
+            'timeout /t 1 /nobreak >nul',
+            'goto tenta',
+            ':falhou',
+            f'start "" "{atual}" --sem-atualizar',
+            'goto fim',
+            ':ok',
+            f'start "" "{atual}"',
+            ':fim',
+            '(goto) 2>nul & del "%~f0"',
+        ]
+        with open(script, 'w', encoding='mbcs', errors='replace', newline='\r\n') as f:
+            f.write('\n'.join(linhas) + '\n')
+        subprocess.Popen(['cmd', '/c', script], creationflags=0x08000000)  # sem janela
+        return True
+    except Exception:
+        return False   # sem internet ou qualquer falha: abre a versão atual
+
+
 def main():
+    if atualizar_se_preciso():
+        return
     os.makedirs(PASTA, exist_ok=True)
     estado = ler_janela()
 

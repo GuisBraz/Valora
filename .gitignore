@@ -15,3 +15,6 @@ desktop/__pycache__/
 
 # apps gerados para instalar
 apps/
+
+# instaladores publicados no site (gerados por scripts/publicar_apps.py)
+web/downloads/
