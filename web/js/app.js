@@ -236,10 +236,10 @@ function verCategoria(nome) {
   const aPagar = store.boletosDoMes(estado.mes).filter(b => !b.pagamento && b.boleto.categoria === nome);
   const total = pagos.reduce((s, t) => s + t.valor, 0);
   abrirFolha(`<h3>${esc(nome)} <small class="sub">${esc(nomeMes(estado.mes))}</small></h3>
-    <div class="info-banco"><b>${brl(total)}</b>${pagos.length} ${pagos.length === 1 ? 'pagamento' : 'pagamentos'} no mês${c?.orcamento ? ` · estimado ${brl(c.orcamento)}` : ''}${aPagar.length ? ` · ${brl(aPagar.reduce((s, b) => s + b.valor, 0))} a pagar` : ''}</div>
+    <div class="info-banco"><b>${brl(total)}</b>${pagos.length} ${pagos.length === 1 ? 'pagamento' : 'pagamentos'} no mês${c?.orcamento ? ` · ${c.reserva ? 'dá para guardar' : 'estimado'} ${brl(c.orcamento)}` : ''}${aPagar.length ? ` · ${brl(aPagar.reduce((s, b) => s + b.valor, 0))} a pagar` : ''}</div>
     ${pagos.length ? `<div class="lista">${pagos.map(paginas.itemTransacao).join('')}</div>` : '<div class="vazio">Nenhum pagamento nesta categoria neste mês.</div>'}
     ${aPagar.length ? `<h4 class="sub-folha">A pagar</h4><div class="lista">${aPagar.map(paginas.itemBoleto).join('')}</div>` : ''}
-    <div class="botoes"><button class="botao sec" data-acao="editar-categoria" data-tipo="saida" data-nome="${esc(nome)}" style="flex:1">Mudar valor estimado</button></div>`);
+    <div class="botoes"><button class="botao sec" data-acao="editar-categoria" data-tipo="saida" data-nome="${esc(nome)}" style="flex:1">${c?.reserva ? 'Como é calculada' : 'Mudar valor estimado'}</button></div>`);
 }
 
 function abrirBancos() {
@@ -250,28 +250,20 @@ function abrirBancos() {
 
 function formCategoria(tipo, nome) {
   const c = store.dados().categorias[tipo].find(x => x.nome === nome) || { nome: '', cor: store.proximaCor(tipo), orcamento: 0 };
-  const salario = store.salarioEsperado();
   const campoValorCat = tipo !== 'saida' ? ''
-    : c.reserva
-      ? `<label class="campo"><span>Ideal: % do salário</span><input name="percentualSalario" type="number" min="0" max="100" step="1" inputmode="numeric" value="${c.percentualSalario ?? 10}"></label>`
+    : c.reserva ? ''
       : `<label class="campo"><span>Gasto estimado no mês (R$)</span><input name="orcamento" inputmode="decimal" value="${campoValor(c.orcamento)}" placeholder="sem estimativa"></label>`;
   abrirFolha(`<h3>${nome ? 'Editar categoria' : 'Nova categoria'} de ${tipo === 'saida' ? 'saída' : 'entrada'}</h3>
-    ${c.reserva ? `<p class="nota">A reserva de emergência ideal é uma parte do salário guardada todo mês. Com salário de ${brl(salario)}, cada 1% são ${brl(salario / 100)}. Aplicações e poupança caem aqui pelas regras.</p>` : ''}
+    ${c.reserva ? (() => { const rr = store.resumo(estado.mes).reserva; return `<p class="nota">A reserva mostra quanto dá para guardar no mês: <b>salário − tudo o que as outras categorias levam</b> (gasto + boletos a pagar). Aplicações, RDB, CDB e poupança caem aqui pelas regras e contam como “Guardado”.</p>${rr ? `<div class="info-banco"><b>${rr.sobra < 0 ? `Este mês não sobra: passou ${brl(-rr.sobra)}` : `${brl(rr.ideal)} dá para guardar`}</b>${brl(rr.base)} de salário − ${brl(rr.outras)} das outras categorias · ${brl(rr.guardado)} já guardado</div>` : ''}`; })() : ''}
     <label class="campo"><span>Nome</span><input name="nome" value="${esc(c.nome)}"></label>
     <div class="lado">
       <label class="campo"><span>Cor</span><input name="cor" type="color" value="${c.cor}" class="cor"></label>
       ${campoValorCat}
     </div>
-    ${c.reserva ? `<div class="info-banco" id="previa-reserva"></div>` : ''}
     <div class="botoes">
       <button class="botao" data-acao="salvar-categoria" data-tipo="${tipo}" data-nome="${esc(nome || '')}" style="flex:1">Salvar</button>
       ${nome && !c.reserva ? `<button class="botao perigo" data-acao="excluir-categoria" data-tipo="${tipo}" data-nome="${esc(nome)}">Excluir</button>` : ''}
     </div>`, corpo => {
-    const p = corpo.querySelector('[name=percentualSalario]');
-    const previa = corpo.querySelector('#previa-reserva');
-    if (!p || !previa) return;
-    const atualizar = () => { previa.innerHTML = `<b>${brl(salario * (Number(p.value) || 0) / 100)} por mês</b>${salario ? `${Number(p.value) || 0}% de ${brl(salario)}` : 'Informe o salário em Configurações'}`; };
-    p.addEventListener('input', atualizar); atualizar();
   });
 }
 
@@ -513,9 +505,9 @@ function verConta() {
     <div class="conta-calc">
       ${l('Entradas do mês', brl(r.entradas))}
       ${r.salarioAReceber ? l('Salário ainda a receber', '+ ' + brl(r.salarioAReceber)) : ''}
-      ${l('Saídas já feitas', '− ' + brl(r.saidas))}
+      ${l('Saídas já feitas (cartões, boletos, Pix)', '− ' + brl(r.saidas))}
+      ${r.guardado ? l('Guardado (aplicações)', '− ' + brl(r.guardado)) : ''}
       ${l('Boletos a pagar', '− ' + brl(r.aPagar))}
-      ${r.reserva?.falta ? l(`Falta para a reserva (${r.reserva.percentual}% do salário)`, '− ' + brl(r.reserva.falta)) : ''}
       ${l('Ainda posso gastar', brl(r.disponivel), 'total')}
       ${r.porDia != null && r.disponivel > 0 ? l(`Por dia (${r.diasRestantes} ${r.diasRestantes === 1 ? 'dia' : 'dias'})`, brl(r.porDia)) : ''}
     </div>
@@ -582,6 +574,18 @@ const acoes = {
     const lado = [['VALOR TOTAL:', Math.round(-f.total * 100) / 100], ['FATURA:', paginas.rotuloFatura(f).replace(/<[^>]+>/g, '')], ['CARTÃO:', f.conta]];
     const nome = `fatura-${store.normalizar(f.conta).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}-fecha-${f.fechamento}.xlsx`;
     baixar(nome, gerarXlsx({ aba: `Fatura ${f.fechamento.split('-').reverse().join('-')}`, colunas: ['Data', 'Descrição', 'Categoria', 'Situação', 'Valor'], linhas, numericas: [4], lado }), TIPO_XLSX);
+  },
+  'baixar-boletos': () => {
+    const meses = store.boletosPagos(store.mesAtual(), paginas.MESES_FATURAS);
+    const itens = meses.flatMap(m => m.itens).sort((a, b) => a.data.localeCompare(b.data));
+    const linhas = itens.map(t => [t.data, t.descricao, t.categoria || 'A classificar', t.conta || '', -t.valor]);
+    const total = Math.round(-itens.reduce((s, t) => s + t.valor, 0) * 100) / 100;
+    const periodo = `${nomeMes(meses.at(-1).mes)} a ${nomeMes(meses[0].mes)}`;
+    baixar(`boletos-pagos-${meses.at(-1).mes}-a-${meses[0].mes}.xlsx`, gerarXlsx({ aba: 'Boletos pagos', colunas: ['Data', 'Descrição', 'Categoria', 'Conta', 'Valor'], linhas, numericas: [4], lado: [['VALOR TOTAL:', total], ['PERÍODO:', periodo], ['BOLETOS:', String(itens.length)]] }), TIPO_XLSX);
+  },
+  'cartao-fora': el => {
+    store.marcarCartaoFora(el.dataset.conta, el.checked);
+    aviso(el.checked ? `${el.dataset.conta} fora dos resumos` : `${el.dataset.conta} volta a contar nos resumos`);
   },
   'aba-config': el => {
     estado.cfgAba = el.dataset.aba;

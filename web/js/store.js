@@ -540,6 +540,46 @@ export function boletosDoMes(mes) {
   return out.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
 }
 
+// ---------- cartão fora dos resumos ----------
+/** Cartão que não é seu (ex.: de outra pessoa): aparece em Faturas, mas não soma em nenhum resumo. */
+export const cartaoForaDosResumos = conta => !!d.config.cartoes?.[conta]?.foraDosResumos;
+export function marcarCartaoFora(conta, fora) {
+  const cfg = d.config.cartoes?.[conta] || {};
+  d.config.cartoes = { ...(d.config.cartoes || {}), [conta]: { ...cfg, foraDosResumos: !!fora } };
+  salvar();
+}
+const cartoesFora = () => Object.keys(d.config.cartoes || {}).filter(cartaoForaDosResumos);
+/** Compra desse cartão, ou pagamento da fatura dele (que também não sai do seu dinheiro). */
+export function foraDosResumos(t) {
+  if (ehCartao(t.conta)) return cartaoForaDosResumos(t.conta);
+  if (!ehPagamentoFatura(t)) return false;
+  const fora = cartoesFora();
+  if (!fora.length) return false;
+  const desc = normalizar(t.descricao);
+  const bancoFora = fora.map(c => normalizar(bancoDaConta(c)));
+  if (bancoFora.some(b => b && desc.includes(b))) return true;
+  // a descrição cita o banco de outro cartão (que conta): não é este
+  if (cartoes().some(c => !cartaoForaDosResumos(c) && desc.includes(normalizar(bancoDaConta(c))))) return false;
+  return bancoFora.includes(normalizar(bancoDaConta(t.conta)));
+}
+
+/** Pagamento de boleto: boleto cadastrado (pago à mão ou achado no extrato) ou "boleto/título/convênio" no extrato. */
+const BOLETO = /\b(BOLETOS?|TITULOS?|CONVENIOS?|COBRANCA)\b|\bPAG(AMENTO|TO|T)?\.? (DE )?CONTAS?\b/;
+export function ehPagamentoBoleto(t) {
+  if (t.tipo !== 'saida' || ehCartao(t.conta)) return false;
+  if (t.origem === 'boleto') return true;
+  if (d.boletos.some(b => Object.values(b.pagamentos || {}).some(p => p.transacaoId === t.id))) return true;
+  return !ehPagamentoFatura(t) && BOLETO.test(normalizar(t.descricao));
+}
+
+/** Boletos pagos (cadastrados e os que vieram do banco) dos últimos `meses` meses, do mais novo ao mais antigo. */
+export function boletosPagos(mesFim, meses = 3) {
+  return Array.from({ length: meses }, (_, i) => somarMes(mesFim, -i)).map(mes => {
+    const itens = lancamentos(mes, 'saida').filter(t => ehPagamentoBoleto(t) && t.categoria !== NAO_CONTAR && !t.foraResumo);
+    return { mes, itens, total: centavos(soma(itens, t => t.valor)) };
+  });
+}
+
 // ---------- visão do mês ----------
 export function lancamentos(mes, tipo) {
   const anterior = somarMes(mes, -1);
@@ -547,7 +587,7 @@ export function lancamentos(mes, tipo) {
     if (t.tipo !== tipo) return false;
     const m = t.data.slice(0, 7);
     return (m === mes || m === anterior || t.mesRef) && mesDoLancamento(t) === mes;
-  }).map(t => ({ ...t }));
+  }).map(t => ({ ...t, foraResumo: foraDosResumos(t) }));
   if (tipo === 'saida') {
     for (const item of boletosDoMes(mes)) {
       if (item.pagamento && !item.pagamento.transacaoId) {
@@ -562,12 +602,33 @@ export function lancamentos(mes, tipo) {
   return lista.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor);
 }
 
+/**
+ * Totais do mês, do jeito do Início:
+ * - Entradas: salário e o que você recebe de terceiros (sem "Não contar").
+ * - Saídas: compras dos cartões + boletos + Pix/transferências para terceiros. Fora: pagamento de fatura
+ *   (já está nas compras), aplicações (vão para "Guardado") e cartões marcados "fora dos resumos".
+ */
+export function totaisDoMes(mes, entradasLista = lancamentos(mes, 'entrada'), saidasLista = lancamentos(mes, 'saida')) {
+  const contam = l => l.filter(t => t.categoria !== NAO_CONTAR && !t.foraResumo);
+  const nomeReserva = d.categorias.saida.find(c => c.reserva)?.nome;
+  const saidasL = contam(saidasLista).filter(t => !nomeReserva || t.categoria !== nomeReserva);
+  const cartoesV = soma(saidasL.filter(t => ehCartao(t.conta)), t => t.valor);
+  const boletosV = soma(saidasL.filter(t => !ehCartao(t.conta) && ehPagamentoBoleto(t)), t => t.valor);
+  const entradas = centavos(soma(contam(entradasLista), t => t.valor));
+  const saidas = centavos(soma(saidasL, t => t.valor));
+  const guardado = centavos(nomeReserva ? soma(contam(saidasLista).filter(t => t.categoria === nomeReserva), t => t.valor) : 0);
+  return {
+    entradas, saidas, guardado, saldo: centavos(entradas - saidas),
+    partes: { cartoes: centavos(cartoesV), boletos: centavos(boletosV), transferencias: centavos(saidas - cartoesV - boletosV) },
+  };
+}
+
 export function resumo(mes) {
   const entradasLista = lancamentos(mes, 'entrada');
   const saidasLista = lancamentos(mes, 'saida');
-  const contam = l => l.filter(t => t.categoria !== NAO_CONTAR);
-  const entradas = soma(contam(entradasLista), t => t.valor);
-  const saidas = soma(contam(saidasLista), t => t.valor);
+  const contam = l => l.filter(t => t.categoria !== NAO_CONTAR && !t.foraResumo);
+  const tot = totaisDoMes(mes, entradasLista, saidasLista);
+  const { entradas, saidas, guardado } = tot;
   const bol = boletosDoMes(mes);
   const pendentes = bol.filter(b => !b.pagamento);
   const aPagar = soma(pendentes, b => b.valor);
@@ -576,21 +637,8 @@ export function resumo(mes) {
   const salarioPrevisto = salarioEsperado();
   const salarioAReceber = Math.max(0, salarioPrevisto - salarioRecebido);
 
-  // Reserva de emergência: o ideal é uma % do salário; o "guardado" são as saídas nessa categoria.
-  const catReserva = d.categorias.saida.find(c => c.reserva);
-  let reserva = null;
-  if (catReserva) {
-    const percentual = Number(catReserva.percentualSalario) || 0;
-    const base = salarioPrevisto || salarioRecebido;
-    const ideal = centavos(base * percentual / 100);
-    const guardado = soma(contam(saidasLista).filter(t => t.categoria === catReserva.nome), t => t.valor)
-      + soma(pendentes.filter(p => p.boleto.categoria === catReserva.nome), p => p.valor);
-    reserva = { nome: catReserva.nome, cor: catReserva.cor, percentual, base, ideal, guardado, falta: Math.max(0, ideal - guardado), pct: ideal > 0 ? guardado / ideal : null };
-  }
-  const disponivel = entradas + salarioAReceber - saidas - aPagar - (reserva?.falta || 0);
-
   const porCat = (tipo, lista) => {
-    const cats = d.categorias[tipo].map(c => ({ ...c, orcamento: c.reserva ? (reserva?.ideal || 0) : (Number(c.orcamento) || 0), gasto: 0, previsto: 0 }));
+    const cats = d.categorias[tipo].map(c => ({ ...c, orcamento: Number(c.orcamento) || 0, gasto: 0, previsto: 0 }));
     const semCat = { nome: A_CLASSIFICAR, cor: corDaCategoria('', tipo), gasto: 0, previsto: 0, orcamento: 0 };
     for (const t of contam(lista)) {
       const c = cats.find(x => x.nome === t.categoria) || semCat;
@@ -600,16 +648,34 @@ export function resumo(mes) {
       const c = cats.find(x => x.nome === p.boleto.categoria) || semCat;
       c.previsto += p.valor;
     }
-    const todas = semCat.gasto || semCat.previsto ? [...cats, semCat] : cats;
-    return todas.map(c => {
-      const total = c.gasto + c.previsto;
-      const pct = c.orcamento > 0 ? total / c.orcamento : null;
-      const status = pct == null ? null
-        : c.reserva ? (pct >= 1 ? 'verde' : 'amarelo')
-        : pct > 1 ? 'vermelho' : pct >= 0.8 ? 'amarelo' : 'verde';
-      return { ...c, total, pct, status, restante: c.orcamento > 0 ? c.orcamento - total : null };
-    });
+    return semCat.gasto || semCat.previsto ? [...cats, semCat] : cats;
   };
+  const brutoSaida = porCat('saida', saidasLista);
+
+  // Reserva de emergência: o que dá para guardar = salário − tudo o que as outras categorias levam no mês
+  // (gasto real + boletos a pagar). "Guardado" são as aplicações do mês.
+  let reserva = null;
+  const catReserva = brutoSaida.find(c => c.reserva);
+  if (catReserva) {
+    const base = salarioPrevisto || salarioRecebido;
+    const outras = centavos(soma(brutoSaida.filter(c => !c.reserva), c => c.gasto + c.previsto));
+    const sobra = centavos(base - outras);
+    const ideal = Math.max(0, sobra);
+    const guardadoR = centavos(catReserva.gasto + catReserva.previsto);
+    catReserva.orcamento = ideal;
+    reserva = { nome: catReserva.nome, cor: catReserva.cor, base, outras, sobra, ideal, guardado: guardadoR, falta: Math.max(0, centavos(ideal - guardadoR)), pct: ideal > 0 ? guardadoR / ideal : null };
+  }
+  // o que já foi guardado não está mais disponível; o que "falta guardar" não trava o gasto
+  const disponivel = entradas + salarioAReceber - saidas - guardado - aPagar;
+
+  const fechar = lista => lista.map(c => {
+    const total = c.gasto + c.previsto;
+    const pct = c.orcamento > 0 ? total / c.orcamento : null;
+    const status = pct == null ? null
+      : c.reserva ? (pct >= 1 ? 'verde' : 'amarelo')
+      : pct > 1 ? 'vermelho' : pct >= 0.8 ? 'amarelo' : 'verde';
+    return { ...c, total, pct, status, restante: c.orcamento > 0 ? c.orcamento - total : null };
+  });
 
   const hoje = hojeISO();
   const ehAtual = hoje.startsWith(mes);
@@ -620,15 +686,15 @@ export function resumo(mes) {
   const progressoMes = ehAtual ? diaHoje / dias : (mes < hoje.slice(0, 7) ? 1 : 0);
 
   return {
-    mes, entradas, saidas, aPagar, salarioAReceber, reserva, disponivel,
-    saldo: entradas - saidas,
+    mes, entradas, saidas, guardado, partes: tot.partes, aPagar, salarioAReceber, reserva, disponivel,
+    saldo: tot.saldo,
     dias, diaHoje: ehAtual ? diaHoje : null, progressoMes,
     diasRestantes,
     porDia: diasRestantes ? disponivel / diasRestantes : null,
-    categoriasSaida: porCat('saida', saidasLista),
-    categoriasEntrada: porCat('entrada', entradasLista),
+    categoriasSaida: fechar(brutoSaida),
+    categoriasEntrada: fechar(porCat('entrada', entradasLista)),
     boletos: bol,
-    aClassificar: [...entradasLista, ...saidasLista].filter(t => !t.categoria).length,
+    aClassificar: [...entradasLista, ...saidasLista].filter(t => !t.categoria && !t.foraResumo).length,
   };
 }
 
@@ -778,7 +844,11 @@ export function faturasDoCartao(conta) {
     if (!x.vencimento && info?.fechamento && !x.estimada) x.vencimento = somarDias(x.fechamento, cicloDoCartao(info));
     if (!x.inicio) x.inicio = lista[i + 1] ? somarDias(lista[i + 1].fechamento, 1) : x.itens.at(-1)?.data || null;
     if (!x.aberta) x.aberta = x.estimada || x.fechamento >= hoje;
-    x.total = centavos(soma(x.itens.filter(t => t.categoria !== NAO_CONTAR), sinal));
+    // o pagamento da fatura que chega no cartão não é compra nem estorno: fica fora do total (mostrado à parte)
+    const pagamento = t => t.tipo === 'entrada' && /\bPAGAMENTO\b/.test(normalizar(t.descricao));
+    x.total = centavos(soma(x.itens.filter(t => t.categoria !== NAO_CONTAR && !pagamento(t)), sinal));
+    x.pago = centavos(soma(x.itens.filter(pagamento), t => t.valor));
+    x.foraDosResumos = cartaoForaDosResumos(conta);
     x.pendentes = x.itens.filter(t => t.pendente).length;
     x.totalPendentes = centavos(soma(x.itens.filter(t => t.pendente && t.categoria !== NAO_CONTAR), sinal));
   });
@@ -828,10 +898,8 @@ export function serieMeses(mesFim, n = 12) {
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
     const mes = somarMes(mesFim, -i);
-    const contam = l => l.filter(t => t.categoria !== NAO_CONTAR);
-    const entradas = soma(contam(lancamentos(mes, 'entrada')), t => t.valor);
-    const saidas = soma(contam(lancamentos(mes, 'saida')), t => t.valor);
-    out.push({ mes, entradas: centavos(entradas), saidas: centavos(saidas), saldo: centavos(entradas - saidas) });
+    const { entradas, saidas, saldo } = totaisDoMes(mes);
+    out.push({ mes, entradas, saidas, saldo });
   }
   return out;
 }

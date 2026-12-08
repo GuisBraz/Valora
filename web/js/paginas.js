@@ -5,11 +5,11 @@ import * as graficos from './graficos.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.6.1';
+const VERSAO = '2.7';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
-const contaNoCaixa = t => t.categoria !== NAO_CONTAR || store.ehPagamentoFatura(t);
+const contaNoCaixa = t => (t.categoria !== NAO_CONTAR || store.ehPagamentoFatura(t)) && !t.foraResumo;
 const ehReserva = nome => store.dados().categorias.saida.some(c => c.reserva && c.nome === nome);
 
 export function itemTransacao(t) {
@@ -24,11 +24,12 @@ export function itemTransacao(t) {
     : mesRef !== t.data.slice(0, 7) ? `<span class="tag">${store.parteSalario(t) === 'adiantamento' ? 'adiantamento · ' : ''}entra em ${esc(mesCurto(mesRef).toLowerCase())}</span>`
     : ehReserva(t.categoria) ? '<span class="tag">investimento</span>' : '';
   const pend = t.pendente ? '<span class="tag">pendente no banco</span>' : '';
+  const fora = t.foraResumo ? '<span class="tag">fora dos resumos</span>' : '';
   return `<button class="item ${!contaNoCaixa(t) ? 'riscado' : ''}" data-acao="editar-transacao" data-id="${esc(t.id)}">
     <span class="item-icone" style="background:${cor}">${fatura ? 'FA' : esc(iniciais(nomeCat(t.categoria)))}</span>
     <span class="item-meio">
       <span class="item-desc">${esc(t.descricao)}</span>
-      <span class="item-sub">${fatura ? 'Pagamento de fatura' : esc(nomeCat(t.categoria))} · ${esc(t.conta || '')} · ${dataCurta(t.data)}${tag}${pend}</span>
+      <span class="item-sub">${fatura ? 'Pagamento de fatura' : esc(nomeCat(t.categoria))} · ${esc(t.conta || '')} · ${dataCurta(t.data)}${tag}${pend}${fora}</span>
     </span>
     <span class="item-valor ${t.tipo === 'entrada' ? 'pos' : ''}">${sinal}${brl(t.valor)}</span>
   </button>`;
@@ -94,25 +95,6 @@ const setaVar = (v, inverter = false) => {
 };
 
 // ---------- Início ----------
-/** Dica do Valora: só regras fixas, na ordem de importância. */
-function dicaDoMes(r) {
-  const cats = r.categoriasSaida.filter(c => !c.reserva && c.nome);
-  const passou = cats.filter(c => c.orcamento > 0 && c.total > c.orcamento).sort((a, b) => (b.total - b.orcamento) - (a.total - a.orcamento))[0];
-  if (passou) return `<b>${esc(passou.nome)}</b> passou ${brl(passou.total - passou.orcamento)} do estimado${passou.previsto ? ` (contando ${brl(passou.previsto)} de boletos a pagar)` : ''}. Segure os gastos dessa categoria até o fim do mês.`;
-  if (r.disponivel < 0) return `As saídas previstas já passam do que entra em ${brl(-r.disponivel)}. Veja em <b>Categorias</b> onde dá para cortar.`;
-  const acima = cats.filter(c => c.orcamento > 0 && r.progressoMes > 0 && r.progressoMes < 1 && c.gasto > c.orcamento * r.progressoMes * 1.1 + 1)
-    .sort((a, b) => b.gasto / b.orcamento - a.gasto / a.orcamento)[0];
-  if (acima) {
-    const porDia = Math.max(0, acima.orcamento - acima.total) / Math.max(1, r.diasRestantes || 1);
-    return `<b>${esc(acima.nome)}</b> já usou ${pct(acima.gasto / acima.orcamento)} do estimado com ${pct(r.progressoMes)} do mês. `
-      + (porDia >= 5 ? `Dá para gastar ${brl(porDia)} por dia nela até o fim do mês.` : 'Segure os gastos nessa categoria até o fim do mês.');
-  }
-  if (r.reserva?.falta > 0) return `Faltam ${brl(r.reserva.falta)} para a reserva de emergência ideal deste mês (${r.reserva.percentual}% do salário).`;
-  if (r.aClassificar) return `${r.aClassificar} ${r.aClassificar === 1 ? 'lançamento está' : 'lançamentos estão'} sem categoria. Classifique e crie uma regra para os próximos irem sozinhos.`;
-  if (r.porDia != null && r.disponivel > 0) return `Tudo no ritmo. Você ainda pode gastar ${brl(r.porDia)} por dia até o fim do mês.`;
-  return 'Tudo certo por aqui.';
-}
-
 export function inicio(estado) {
   const r = store.resumo(estado.mes);
   const d = store.dados();
@@ -120,8 +102,6 @@ export function inicio(estado) {
   const serie = store.serieMeses(estado.mes, 6);
   const ant = serie[serie.length - 2];
 
-  const proximos = r.boletos.filter(b => !b.pagamento).slice(0, 4);
-  const cats = r.categoriasSaida.filter(c => (c.total || c.orcamento) && c.nome).sort((a, b) => b.total - a.total).slice(0, 5);
   const alertas = [];
   if (r.aClassificar) alertas.push(`<button class="alerta amarelo" data-acao="ver-classificar"><span class="alerta-ic">!</span><span><b>${r.aClassificar} sem categoria</b> Toque para classificar</span></button>`);
   r.boletos.filter(b => b.status === 'vencido').forEach(b => alertas.push(`<button class="alerta vermelho" data-acao="abrir-boleto" data-id="${esc(b.boleto.id)}"><span class="alerta-ic">!</span><span><b>${esc(b.boleto.descricao)} vencido</b> ${brl(b.valor)} em ${dataCurta(b.vencimento)}</span></button>`));
@@ -154,39 +134,47 @@ export function inicio(estado) {
     <section class="kpi">
       <div class="kpi-rotulo"><i class="leg s3"></i>Saldo do mês</div>
       <div class="kpi-valor ${r.saldo < 0 ? 'neg' : ''}">${brl(r.saldo)}</div>
-      <div class="kpi-sub">entradas − saídas já feitas</div>
+      <div class="kpi-sub">entradas − saídas${r.guardado ? ` · ${brl(r.guardado)} guardado` : ''}</div>
       <div class="spark" data-spark="saldo"></div>
     </section>
   </div>
 
   ${alertas.length ? `<div class="alertas">${alertas.join('')}</div>` : ''}
 
-  <div class="dica-valora"><span class="dica-ic">★</span><div><b>Dica do Valora</b><span>${dicaDoMes(r)}</span></div></div>
+  ${resumoRedondo(r, estado)}`;
+}
 
-  <div class="grade-inicio">
-    <section class="cartao g-rosca">
-      <div class="cartao-topo"><h2>Distribuição das despesas</h2><button class="link" data-pagina="custos">Ver custos</button></div>
-      <div class="rosca-area">
-        <div class="grafico rosca" data-grafico="rosca"></div>
-        <ul class="rosca-legenda">${fatiasRosca(r).map(f => `<li data-tip="${esc(`<b>${esc(f.nome)}</b><span>${brl(f.valor)}</span>`)}"><i style="background:${f.cor}"></i><span>${esc(f.nome)}</span><b>${pct(f.valor / Math.max(1, r.saidas))}</b></li>`).join('') || '<li class="nota">Sem gastos.</li>'}</ul>
+/** Fatias do resumo do mês: as saídas por tipo, o guardado e o que sobrou (o círculo inteiro são as entradas). */
+export function fatiasResumo(r) {
+  const f = [
+    { nome: 'Cartões', valor: r.partes.cartoes, cor: '#f47230' },
+    { nome: 'Boletos', valor: r.partes.boletos, cor: '#f2a600' },
+    { nome: 'Pix e transferências', valor: r.partes.transferencias, cor: '#6a4ce2' },
+    { nome: 'Guardado', valor: r.guardado, cor: '#008a17' },
+  ].filter(x => x.valor > 0.004);
+  const sobrou = Math.round((r.entradas - r.saidas - r.guardado) * 100) / 100;
+  if (sobrou > 0.004) f.push({ nome: 'Sobrou', valor: sobrou, cor: '#9fc3ef' });
+  return f.map(x => ({ ...x, cor: corTema(x.cor) }));
+}
+
+function resumoRedondo(r) {
+  const fatias = fatiasResumo(r);
+  const base = Math.max(r.entradas, r.saidas + r.guardado);
+  const passou = r.saidas + r.guardado - r.entradas;
+  const fora = store.cartoes().filter(store.cartaoForaDosResumos);
+  return `<section class="cartao resumo-mes">
+    <div class="cartao-topo"><h2>Resumo do mês</h2><button class="link" data-pagina="movimentos">Ver lançamentos</button></div>
+    <div class="resumo-area">
+      <div class="grafico rosca" data-grafico="rosca"></div>
+      <div class="resumo-legenda">
+        <div class="rl-linha rl-total"><span>Entradas</span><b>${brl(r.entradas)}</b></div>
+        ${fatias.map(f => `<div class="rl-linha"><span><i style="background:${f.cor}"></i>${esc(f.nome)}</span><b>${brl(f.valor)}</b><small>${pct(f.valor / Math.max(1, r.entradas))}</small></div>`).join('')}
+        ${passou > 0.004 ? `<div class="rl-linha neg"><span><i style="background:var(--vermelho, #e0453a)"></i>Passou das entradas</span><b>${brl(passou)}</b><small></small></div>` : ''}
+        <div class="rl-linha rl-total"><span>Saldo do mês <small>entradas − saídas</small></span><b class="${r.saldo < 0 ? 'neg' : 'pos'}">${brl(r.saldo)}</b></div>
       </div>
-    </section>
-    <section class="cartao g-custos">
-      <div class="cartao-topo"><h2>Categorias</h2><button class="link" data-pagina="custos">Detalhes</button></div>
-      ${cats.length ? cats.map(c => {
-        const s = situacao(c, r.progressoMes);
-        return `<button class="cat-linha" data-pagina="custos">
-          <span class="cat-topo"><span class="cat-nome"><span class="bolinha" style="background:${corTema(c.cor)}"></span>${esc(c.nome)}</span><span class="cat-valor">${brl(c.total)}${c.orcamento ? ` <small>/ ${brl(c.orcamento)}</small>` : ''}</span></span>
-          ${barraProgresso(c, r.progressoMes, { reserva: c.reserva })}
-          <span class="cat-info status-${s.cls}">${s.txt}</span>
-        </button>`;
-      }).join('') : '<div class="nota">Defina valores estimados em Categorias.</div>'}
-    </section>
-    <section class="cartao g-boletos">
-      <div class="cartao-topo"><h2>Próximos boletos</h2><button class="link" data-acao="abrir-bancos">Gerenciar</button></div>
-      ${proximos.length ? `<div class="lista solta">${proximos.map(itemBoleto).join('')}</div>` : `<div class="nota">${r.boletos.length ? 'Tudo pago neste mês. ✔' : 'Nenhum boleto cadastrado.'}</div>`}
-    </section>
-  </div>`;
+    </div>
+    <p class="nota">Saídas = compras dos cartões + boletos + Pix e transferências para outras pessoas. O pagamento da fatura não entra (as compras já estão nos cartões) e as aplicações aparecem como Guardado.${fora.length ? ` ${esc(fora.join(', '))} ${fora.length === 1 ? 'está' : 'estão'} fora dos resumos.` : ''}</p>
+  </section>`;
 }
 
 /** "Boa noite Guilherme" + "07/12/26 – 21:26" (o relógio é atualizado pelo app a cada minuto). */
@@ -203,14 +191,6 @@ export function textoSaudacao(agora = new Date()) {
 function saudacao() {
   const s = textoSaudacao();
   return `<div class="saudacao"><h2 id="saudacao-ola">${esc(s.ola)}</h2><p id="saudacao-hora">${s.hora}</p></div>`;
-}
-
-function fatiasRosca(r) {
-  const cats = r.categoriasSaida.filter(c => c.gasto > 0).sort((a, b) => b.gasto - a.gasto);
-  const fatias = cats.slice(0, 6).map(c => ({ nome: nomeCat(c.nome), valor: c.gasto, cor: c.nome ? corTema(c.cor) : 'var(--amarelo)' }));
-  const resto = cats.slice(6).reduce((s, c) => s + c.gasto, 0);
-  if (resto) fatias.push({ nome: 'Outras', valor: resto, cor: corTema(store.COR_OUTROS) });
-  return fatias;
 }
 
 // ---------- Entradas e saídas ----------
@@ -325,24 +305,61 @@ export function rotuloFatura(f) {
   return `Fatura de ${esc(nome)} · ${periodo}${f.vencimento ? ` · ${f.vencimento < store.hojeISO() ? 'venceu' : 'vence'} ${dataCurta(f.vencimento)}` : ''}${f.aberta ? ' · aberta' : ''}${f.manual ? ' · período seu' : ''}`;
 }
 
-/** A fatura escolhida no módulo Faturas (ou a mais recente com período definido). */
+export const BOLETOS_FAT = '__boletos';
+export const MESES_FATURAS = 3;
+
+/** Faturas que aparecem: a aberta e as anteriores, só dos últimos 3 meses; a "próxima" só se já tiver compras. */
+function faturasVisiveis(lista) {
+  const hoje = store.hojeISO();
+  const normais = lista.filter(x => !x.estimada && !(x.inicio && x.inicio > hoje && !x.itens.length)).slice(0, MESES_FATURAS);
+  const proxima = lista.filter(x => x.estimada && x.itens.length);
+  return [...proxima, ...normais];
+}
+
+/** A fatura escolhida no módulo Faturas (ou a aberta / a mais recente). */
 export function faturaEscolhida(estado) {
   const cartoes = store.cartoes();
+  if (estado.fat.conta === BOLETOS_FAT) return { cartoes, conta: BOLETOS_FAT, lista: [], f: null };
   const conta = cartoes.includes(estado.fat.conta) ? estado.fat.conta : cartoes[0];
   if (!conta) return { cartoes, conta: null, lista: [], f: null };
-  const lista = store.faturasDoCartao(conta);
+  const lista = faturasVisiveis(store.faturasDoCartao(conta));
   const f = lista.find(x => x.chave === estado.fat.chave) || lista.find(x => !x.estimada) || lista[0] || null;
   return { cartoes, conta, lista, f };
 }
 
 const nomeCurtoFatura = f => `${nomeMes(f.mes).split(' ')[0].slice(0, 3)}/${f.mes.slice(2, 4)}`;
 
-/** Módulo Faturas: cada cartão com as faturas separadas; a escolhida mostra os itens e baixa em Excel. */
-export function faturas(estado) {
-  const { cartoes, conta, lista, f } = faturaEscolhida(estado);
-  if (!conta) return `<div class="vazio">Nenhum cartão de crédito ainda. Quando um banco conectado mandar compras do cartão, as faturas aparecem aqui.</div>`;
+/** Boletos pagos nos últimos 3 meses (cadastrados e os que vieram do banco), por mês. */
+function paginaBoletosPagos(estado) {
+  const meses = store.boletosPagos(store.mesAtual(), MESES_FATURAS);
   const busca = store.normalizar(estado.fat.busca);
   const filtra = l => (busca ? l.filter(t => store.normalizar(t.descricao).includes(busca)) : l);
+  const total = meses.reduce((s, m) => s + m.total, 0);
+  return `<section class="fatura">
+    <header class="fatura-cab">
+      <div><h3>Boletos pagos</h3><small>${esc(nomeMes(meses.at(-1).mes))} a ${esc(nomeMes(meses[0].mes))}</small></div>
+      <div class="fatura-total"><span>Total</span><b>${brl(total)}</b></div>
+    </header>
+    <div class="fatura-acoes"><span class="sub">Boletos cadastrados no Valora e pagamentos de boleto que vieram do banco.</span>
+      <span class="botoes"><button class="botao peq" data-acao="baixar-boletos" ${total ? '' : 'disabled'}>Baixar Excel</button></span></div>
+    ${meses.map(m => `<div class="dia"><span>${esc(nomeMes(m.mes))}</span><span>${brl(m.total)}</span></div>
+      <div class="lista">${filtra(m.itens).map(itemTransacao).join('') || '<div class="vazio">Nenhum boleto pago.</div>'}</div>`).join('')}
+  </section>`;
+}
+
+/** Módulo Faturas: cada cartão com as faturas dos últimos 3 meses, e os boletos pagos. */
+export function faturas(estado) {
+  const { cartoes, conta, lista, f } = faturaEscolhida(estado);
+  const abas = `<div class="seg seg-cartoes">${cartoes.map(c => `<button class="${c === conta ? 'ativo' : ''}" data-acao="fat-cartao" data-conta="${esc(c)}">${esc(c)}</button>`).join('')}<button class="${conta === BOLETOS_FAT ? 'ativo' : ''}" data-acao="fat-cartao" data-conta="${BOLETOS_FAT}">Boletos</button></div>`;
+  const campoBusca = ph => `<div class="filtros-mov"><input class="busca" type="search" id="busca-fat" placeholder="${ph}" value="${esc(estado.fat.busca)}" aria-label="Buscar"></div>`;
+  if (conta === BOLETOS_FAT) {
+    return `<div class="grade-mov"><div>${abas}${campoBusca('Buscar nos boletos…')}<div id="fat-detalhe">${paginaBoletosPagos(estado)}</div>
+      <p class="nota">O Excel baixado sai do Valora sem criptografia: guarde em local seguro.</p></div><aside class="lado-mov"></aside></div>`;
+  }
+  if (!conta) return `${abas}<div class="vazio">Nenhum cartão de crédito ainda. Quando um banco conectado mandar compras do cartão, as faturas aparecem aqui.</div>`;
+  const busca = store.normalizar(estado.fat.busca);
+  const filtra = l => (busca ? l.filter(t => store.normalizar(t.descricao).includes(busca)) : l);
+  const fora = store.cartaoForaDosResumos(conta);
 
   const g = new Map();
   for (const t of (f?.itens || []).filter(t => t.tipo === 'saida' && t.categoria !== NAO_CONTAR)) {
@@ -358,8 +375,8 @@ export function faturas(estado) {
     const falta = f.totalBanco != null ? Math.round((f.totalBanco - f.total) * 100) / 100 : 0;
     return `<section class="fatura">
       <header class="fatura-cab">
-        <div><h3>${esc(f.conta)}</h3><small>${rotuloFatura(f)}</small></div>
-        <div class="fatura-total"><span>Itens</span><b>${brl(f.total)}</b></div>
+        <div><h3>${esc(f.conta)}${fora ? ' <span class="tag">fora dos resumos</span>' : ''}</h3><small>${rotuloFatura(f)}</small></div>
+        <div class="fatura-total"><span>Itens</span><b>${brl(f.total)}</b>${f.pago ? `<small>${brl(f.pago)} pago</small>` : ''}</div>
         ${f.totalBanco != null ? `<div class="fatura-total"><span>${f.aberta ? 'Banco informa agora' : 'Total no banco'}</span><b>${brl(f.totalBanco)}</b></div>` : ''}
         ${i.limite != null ? `<div class="fatura-total"><span>Limite</span><b>${brl(i.limite)}</b>${i.disponivel != null ? `<small>${brl(i.disponivel)} livre</small>` : ''}</div>` : ''}
       </header>
@@ -380,15 +397,14 @@ export function faturas(estado) {
   return `
   <div class="grade-mov">
     <div>
-      ${cartoes.length > 1 ? `<div class="seg seg-cartoes">${cartoes.map(c => `<button class="${c === conta ? 'ativo' : ''}" data-acao="fat-cartao" data-conta="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+      ${abas}
       <div class="chips faturas-lista" aria-label="Faturas de ${esc(conta)}">
         ${lista.map(x => `<button class="chip ${f && x.chave === f.chave ? 'ativo' : ''}" data-acao="fat-escolher" data-chave="${esc(x.chave)}" title="${esc(rotuloFatura(x))}">${esc(nomeCurtoFatura(x))}${x.estimada ? ' · próxima' : x.aberta ? ' · aberta' : ''} <b>${brl(x.total)}</b></button>`).join('')}
       </div>
-      <div class="filtros-mov">
-        <input class="busca" type="search" id="busca-fat" placeholder="Buscar nesta fatura…" value="${esc(estado.fat.busca)}" aria-label="Buscar na fatura">
-      </div>
-      <div id="fat-detalhe">${f ? detalhe(f) : '<div class="vazio">Nenhuma fatura neste cartão.</div>'}</div>
-      <p class="nota">Cada fatura vai do início ao fechamento (a de novembro é a que fecha no começo de dezembro). As compras entram em Categorias pela própria categoria; o pagamento da fatura aparece só em Entradas e saídas. O Excel baixado sai do Valora sem criptografia: guarde em local seguro.</p>
+      ${campoBusca('Buscar nesta fatura…')}
+      <div id="fat-detalhe">${f ? detalhe(f) : '<div class="vazio">Nenhuma fatura neste cartão nos últimos 3 meses.</div>'}</div>
+      <label class="check fora-resumos"><input type="checkbox" data-acao="cartao-fora" data-conta="${esc(conta)}" ${fora ? 'checked' : ''}><span><b>Fora dos meus resumos</b> · as compras e o pagamento deste cartão não entram no Início, em Categorias nem em Entradas e saídas (continuam aqui e no Excel).</span></label>
+      <p class="nota">Aparecem as faturas dos últimos 3 meses. Cada fatura vai do início ao fechamento (a de novembro é a que fecha no começo de dezembro). O Excel baixado sai do Valora sem criptografia: guarde em local seguro.</p>
     </div>
     <aside class="lado-mov">
       <section class="cartao"><h2>Por categoria</h2>
@@ -433,8 +449,8 @@ export function custos(estado) {
     const n = (rot, v, cls = '') => `<span class="tc-num ${cls}"><span class="tc-rotulo">${rot}</span><span>${v}</span></span>`;
     return `<button class="tc-linha ${c.reserva ? 'reserva' : ''}" data-acao="ver-categoria" data-nome="${esc(c.nome)}">
       <span class="tc-cat"><span class="item-icone" style="background:${corTema(c.cor)}">${esc(iniciais(c.nome))}</span>
-        <span><b>${esc(c.nome)}</b><small>${c.reserva ? `Reserva · ${c.percentualSalario || 0}% do salário` : c.orcamento ? `${pct(c.total / c.orcamento)} do estimado` : 'sem valor estimado'}</small></span></span>
-      ${n(c.reserva ? 'Ideal' : 'Estimado', c.orcamento ? brl(c.orcamento) : '—')}
+        <span><b>${esc(c.nome)}</b><small>${c.reserva ? (r.reserva?.sobra < 0 ? `este mês não sobra: passou ${brl(-r.reserva.sobra)}` : 'salário − as outras categorias') : c.orcamento ? `${pct(c.total / c.orcamento)} do estimado` : 'sem valor estimado'}</small></span></span>
+      ${n(c.reserva ? 'Dá para guardar' : 'Estimado', c.orcamento ? brl(c.orcamento) : '—')}
       ${n(c.reserva ? 'Guardado' : 'Gasto real', brl(c.gasto))}
       ${n('A pagar', c.previsto ? brl(c.previsto) : '—', 'tc-apagar')}
       ${n(c.reserva ? 'Falta' : 'Restante', rest)}
@@ -453,8 +469,6 @@ export function custos(estado) {
       <span class="barra"><i style="width:${r.progressoMes * 100}%;background:var(--ouro)"></i></span>
       <small>${r.diasRestantes ? `${r.diasRestantes} ${r.diasRestantes === 1 ? 'dia restante' : 'dias restantes'}` : ''}</small></div>
   </div>
-  <div class="legenda custos-leg"><span><i class="leg ritmo-ic"></i>ritmo do mês (quanto já deveria ter ido até hoje)</span><span><i class="leg hachura"></i>boletos a pagar</span><span>Clique numa categoria para ver os pagamentos e mudar o valor estimado</span></div>
-  <p class="nota">Compras do cartão entram pela própria categoria; o pagamento da fatura não entra (senão contaria duas vezes). Aplicações vão para a reserva e não somam no gasto. O que nenhuma regra pegar vai para Outros.</p>
   <div class="tabela-custos" role="table">
     <div class="tc-cab" role="row"><span>Categoria</span><span class="tc-num">Estimado</span><span class="tc-num">Gasto real</span><span class="tc-num tc-apagar">A pagar</span><span class="tc-num">Restante</span><span>Progresso</span><span>Situação</span></div>
     ${cats.map(linha).join('')}
@@ -603,7 +617,7 @@ export function config(estado, sessao) {
   const descTipo = { entrada: 'entradas', saida: 'saídas', ambos: 'entradas e saídas' };
   const abas = `<nav class="abas-cfg" aria-label="Páginas de configurações">${Object.entries(ABAS_CONFIG).map(([k, nome]) =>
     `<button class="${k === aba ? 'ativa' : ''}" data-acao="aba-config" data-aba="${k}" ${k === aba ? 'aria-current="page"' : ''}>${nome}</button>`).join('')}</nav>`;
-  const linhaCat = tipo => c => `<div class="linha-cfg"><span class="cat-nome"><span class="bolinha" style="background:${corTema(c.cor)}"></span>${esc(c.nome)}${tipo === 'saida' ? `<small class="sub">${c.reserva ? `reserva · ${c.percentualSalario || 0}% do salário` : c.orcamento ? `estimado ${brl(c.orcamento)}` : ''}</small>` : ''}</span><button class="botao sec peq" data-acao="editar-categoria" data-tipo="${tipo}" data-nome="${esc(c.nome)}">Editar</button></div>`;
+  const linhaCat = tipo => c => `<div class="linha-cfg"><span class="cat-nome"><span class="bolinha" style="background:${corTema(c.cor)}"></span>${esc(c.nome)}${tipo === 'saida' ? `<small class="sub">${c.reserva ? 'reserva · salário − as outras categorias' : c.orcamento ? `estimado ${brl(c.orcamento)}` : ''}</small>` : ''}</span><button class="botao sec peq" data-acao="editar-categoria" data-tipo="${tipo}" data-nome="${esc(c.nome)}">Editar</button></div>`;
 
   const paginas = {
     conta: `
@@ -692,7 +706,7 @@ export function desenharGraficos(raiz, estado) {
   if (ev) graficos.evolucao(ev, serie, estado.mes);
   if (ro) {
     const r = store.resumo(estado.mes);
-    graficos.rosca(ro, fatiasRosca(r), { centro: brl(r.saidas).replace(/,\d\d$/, ''), subCentro: 'gasto no mês' });
+    graficos.rosca(ro, fatiasResumo(r), { centro: brl(r.saldo).replace(/,\d\d$/, ''), subCentro: 'saldo do mês', tamanho: 230, base: Math.max(r.entradas, r.saidas + r.guardado), rotulo: 'das entradas', centroNeg: r.saldo < 0, vazio: 'Sem lançamentos neste mês.' });
   }
   const ult = serie.slice(-6);
   const cls = { entradas: 'g-s1', saidas: 'g-s2', saldo: 'g-s3' };

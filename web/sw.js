@@ -1,6 +1,6 @@
 ﻿// Guarda sÃ³ os arquivos do site (nunca dados) para abrir rÃ¡pido e sem internet.
 // Rede primeiro; se falhar, usa a cÃ³pia. Chamadas ao Supabase passam direto.
-const CACHE = 'valora-v16';
+const CACHE = 'valora-v17';
 const ARQUIVOS = [
   './', 'index.html', 'css/app.css', 'vendor/supabase.js',
   'js/main.js', 'js/app.js', 'js/paginas.js', 'js/graficos.js', 'js/util.js', 'js/tema.js', 'js/openfinance.js', 'css/fontes.css', 'fonts/inter.woff2', 'fonts/plus-jakarta-sans.woff2', 'fonts/jetbrains-mono.woff2', 'img/fundo.svg', 'js/store.js', 'js/sessao.js', 'js/cripto.js', 'js/config.js', 'js/nuvem-supabase.js', 'js/nuvem-demo.js', 'js/planilha.js',

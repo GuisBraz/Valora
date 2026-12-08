@@ -41,7 +41,8 @@ test('pagamento de fatura sai da conta mas não é custo; aplicação vai para a
   assert.equal(cat('f2'), store.NAO_CONTAR);
   assert.equal(cat('a1'), store.CATEGORIA_RESERVA);
   assert.equal(cat('o1'), 'Outros gastos');
-  assert.equal(store.resumo(mes).saidas, 340);
+  assert.equal(store.resumo(mes).saidas, 40); // a aplicação vai para "Guardado", não é saída
+  assert.equal(store.resumo(mes).guardado, 300);
 });
 
 test('regras em lote acham a categoria (com traço diferente) e reclassificam o que estava em Outros', () => {

@@ -57,11 +57,11 @@ export function evolucao(el, serie, mesSelecionado) {
 }
 
 /** Rosca da distribuição. fatias: [{nome, valor, cor}] (já ordenadas). */
-export function rosca(el, fatias, { centro = '', subCentro = '' } = {}) {
+export function rosca(el, fatias, { centro = '', subCentro = '', tamanho = 200, base = 0, rotulo = 'dos gastos', centroNeg = false, vazio = 'Sem gastos neste mês.' } = {}) {
   const total = fatias.reduce((t, f) => t + f.valor, 0);
-  const T = Math.min(200, Math.max(150, el.clientWidth));
+  const T = Math.min(tamanho, Math.max(150, el.clientWidth));
   const R = T / 2, ri = R * 0.64, c = R;
-  if (!total) { el.innerHTML = '<div class="nota" style="text-align:center">Sem gastos neste mês.</div>'; return; }
+  if (!total) { el.innerHTML = `<div class="nota" style="text-align:center">${esc(vazio)}</div>`; return; }
   let a0 = -Math.PI / 2, s = '';
   const ponto = (r, a) => `${r1(c + r * Math.cos(a))},${r1(c + r * Math.sin(a))}`;
   for (const f of fatias) {
@@ -71,13 +71,13 @@ export function rosca(el, fatias, { centro = '', subCentro = '' } = {}) {
     const d = fatias.length === 1
       ? `M${ponto(R, 0)} A${R},${R} 0 1 1 ${ponto(R, Math.PI)} A${R},${R} 0 1 1 ${ponto(R, 0)} M${ponto(ri, 0)} A${ri},${ri} 0 1 0 ${ponto(ri, Math.PI)} A${ri},${ri} 0 1 0 ${ponto(ri, 0)} Z`
       : `M${ponto(R, a0)} A${R},${R} 0 ${grande} 1 ${ponto(R, a1)} L${ponto(ri, a1)} A${ri},${ri} 0 ${grande} 0 ${ponto(ri, a0)} Z`;
-    const tip = `<b>${esc(f.nome)}</b><span>${brl(f.valor)}</span><span>${pct(f.valor / total)} dos gastos</span>`;
+    const tip = `<b>${esc(f.nome)}</b><span>${brl(f.valor)}</span><span>${pct(f.valor / (base || total))} ${esc(rotulo)}</span>`;
     s += `<path class="g-fatia" d="${d}" fill="${f.cor}" fill-rule="evenodd" data-tip="${esc(tip)}"/>`;
     a0 = a1;
   }
-  s += `<text x="${c}" y="${c - 2}" text-anchor="middle" class="g-centro">${esc(centro)}</text>`;
+  s += `<text x="${c}" y="${c - 2}" text-anchor="middle" class="g-centro${centroNeg ? ' g-neg' : ''}">${esc(centro)}</text>`;
   s += `<text x="${c}" y="${c + 16}" text-anchor="middle" class="g-eixo">${esc(subCentro)}</text>`;
-  el.innerHTML = `<svg xmlns="${NS}" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}" role="img" aria-label="Distribuição dos gastos">${s}</svg>`;
+  el.innerHTML = `<svg xmlns="${NS}" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}" role="img" aria-label="${esc(subCentro || 'Gráfico')}">${s}</svg>`;
 }
 
 /** Minigráfico de tendência (sem eixos) para os cartões de indicador. */
