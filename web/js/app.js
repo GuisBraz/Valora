@@ -20,6 +20,7 @@ const PAGINAS = {
   inicio: { titulo: '', nome: 'Início', render: paginas.inicio },
   custos: { titulo: '<em>Categorias</em>', render: paginas.custos },
   faturas: { titulo: '<em>Faturas</em>', render: paginas.faturas, semMes: true },
+  cartoes: { titulo: '<em>Cartões</em>', render: paginas.paginaCartoes, semMes: true },
   movimentos: { titulo: 'Entradas e <em>saídas</em>', render: paginas.movimentos },
   // a aba Open Finance usa o mês (boletos do mês); as outras abas não
   config: { titulo: '<em>Configurações</em>', render: paginas.config, semMes: () => estado.cfgAba !== 'bancos' },
@@ -638,10 +639,12 @@ const acoes = {
     const periodo = `${nomeMes(meses.at(-1).mes)} a ${nomeMes(meses[0].mes)}`;
     baixar(`boletos-pagos-${meses.at(-1).mes}-a-${meses[0].mes}.xlsx`, gerarXlsx({ aba: 'Boletos pagos', colunas: ['Data', 'Descrição', 'Categoria', 'Conta', 'Valor'], linhas, numericas: [4], lado: [['VALOR TOTAL:', total], ['PERÍODO:', periodo], ['BOLETOS:', String(itens.length)]] }), TIPO_XLSX);
   },
-  'cartao-fora': el => {
-    store.marcarCartaoFora(el.dataset.conta, el.checked);
-    aviso(el.checked ? `${el.dataset.conta} fora dos resumos` : `${el.dataset.conta} volta a contar nos resumos`);
+  'cartao-conta': el => {
+    store.marcarCartaoFora(el.dataset.conta, !el.checked);
+    aviso(el.checked ? `${el.dataset.conta} volta a contar nos resumos` : `${el.dataset.conta} fora dos resumos`);
+    render();
   },
+  'ver-faturas-cartao': el => { estado.fat = { conta: el.dataset.conta, chave: '', busca: '' }; irPara('faturas'); },
   'aba-config': el => {
     estado.cfgAba = el.dataset.aba;
     try { localStorage.setItem('valora:cfg', estado.cfgAba); } catch { /* ok */ }

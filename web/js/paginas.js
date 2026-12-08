@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.7.2';
+const VERSAO = '2.8';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -307,6 +307,53 @@ export function rotuloFatura(f) {
   return `Fatura de ${esc(nome)} · ${periodo}${f.vencimento ? ` · ${f.vencimento < store.hojeISO() ? 'venceu' : 'vence'} ${dataCurta(f.vencimento)}` : ''}${f.aberta ? ' · aberta' : ''}${f.manual ? ' · período seu' : ''}`;
 }
 
+// ---------- Cartões ----------
+
+/** Seus cartões: limite, quanto já usou, a fatura atual e se entram nos resumos. */
+export function paginaCartoes() {
+  const lista = store.cartoes();
+  if (!lista.length) return `<div class="vazio">Nenhum cartão ainda. Conecte o banco em Configurações → Open Finance ou lance uma compra numa conta "Cartão …".</div>`;
+  const hoje = store.hojeISO();
+  const bloco = conta => {
+    const info = store.infoCartao(conta);
+    const cr = info?.credito || null;
+    const fora = store.cartaoForaDosResumos(conta);
+    const fats = store.faturasDoCartao(conta);
+    const atual = fats.find(x => x.aberta && !x.estimada) || fats.find(x => x.aberta) || fats.at(-1) || null;
+    const temLimite = cr && cr.limite != null;
+    const usado = temLimite && cr.disponivel != null ? cr.limite - cr.disponivel : null;
+    const pctUso = temLimite && usado != null && cr.limite > 0 ? Math.min(1, Math.max(0, usado / cr.limite)) : null;
+    const corUso = pctUso == null ? '' : pctUso >= 0.9 ? 'var(--vermelho)' : pctUso >= 0.7 ? 'var(--ouro)' : 'var(--primaria)';
+    return `<section class="cartao cartao-cc ${fora ? 'cc-fora' : ''}">
+      <div class="cc-topo">
+        <div><h2>${esc(conta)}</h2><small class="sub">${esc(store.bancoDaConta(conta))}${info ? '' : ' · sem dados do banco'}</small></div>
+        <span class="cc-status ${fora ? 'fora' : 'conta'}">${fora ? 'Fora dos resumos' : 'Conta nos resumos'}</span>
+      </div>
+      ${temLimite ? `
+      <div class="cc-limite">
+        <div><span class="kpi-rotulo">Limite</span><b>${brl(cr.limite)}</b></div>
+        <div><span class="kpi-rotulo">Usado</span><b>${usado != null ? brl(usado) : '—'}</b></div>
+        <div><span class="kpi-rotulo">Disponível</span><b class="pos">${cr.disponivel != null ? brl(cr.disponivel) : '—'}</b></div>
+      </div>
+      ${pctUso != null ? `<div class="cc-barra" role="img" aria-label="${pct(pctUso)} do limite usado"><i style="width:${(pctUso * 100).toFixed(1)}%;background:${corUso}"></i></div><small class="sub">${pct(pctUso)} do limite usado</small>` : ''}`
+      : '<p class="nota">O banco não informou o limite deste cartão.</p>'}
+      <div class="cc-datas">
+        ${atual ? `<div><span class="kpi-rotulo">Fatura atual</span><b>${brl(atual.total)}</b><small class="sub">${esc(nomeCurtoFatura(atual))}${atual.aberta ? ' · aberta' : ''}</small></div>` : ''}
+        ${cr?.fechamento ? `<div><span class="kpi-rotulo">Fechamento</span><b>${dataCurta(cr.fechamento)}</b></div>` : ''}
+        ${cr?.vencimento ? `<div><span class="kpi-rotulo">Vencimento</span><b>${dataCurta(cr.vencimento)}</b><small class="sub">${cr.vencimento < hoje ? 'venceu' : 'a vencer'}</small></div>` : ''}
+      </div>
+      <label class="cc-chave">
+        <input type="checkbox" role="switch" data-acao="cartao-conta" data-conta="${esc(conta)}" ${fora ? '' : 'checked'}>
+        <span class="cc-trilho"><i></i></span>
+        <span><b>Contar nos meus resumos</b><small>${fora ? 'Desligado: as compras e o pagamento da fatura deste cartão não entram no Início, em Categorias nem em Entradas e saídas. Continuam em Faturas e no Excel.' : 'Ligado: as compras deste cartão entram nas saídas do mês.'}</small></span>
+      </label>
+      <button class="link" data-acao="ver-faturas-cartao" data-conta="${esc(conta)}">Ver faturas →</button>
+    </section>`;
+  };
+  return `<div class="grade-cartoes">${lista.map(bloco).join('')}</div>
+    <p class="nota">Limite, disponível, fechamento e vencimento vêm do banco (Open Finance), da última busca.</p>`;
+}
+
 export const BOLETOS_FAT = '__boletos';
 export const MESES_FATURAS = 3;
 
@@ -405,7 +452,7 @@ export function faturas(estado) {
       </div>
       ${campoBusca('Buscar nesta fatura…')}
       <div id="fat-detalhe">${f ? detalhe(f) : '<div class="vazio">Nenhuma fatura neste cartão nos últimos 3 meses.</div>'}</div>
-      <label class="check fora-resumos"><input type="checkbox" data-acao="cartao-fora" data-conta="${esc(conta)}" ${fora ? 'checked' : ''}><span><b>Fora dos meus resumos</b> · as compras e o pagamento deste cartão não entram no Início, em Categorias nem em Entradas e saídas (continuam aqui e no Excel).</span></label>
+      ${fora ? `<div class="fora-resumos">Este cartão está <b>fora dos seus resumos</b>: as compras aparecem aqui e no Excel, mas não entram no Início, em Categorias nem em Entradas e saídas. <button class="link" data-pagina="cartoes">Mudar em Cartões</button></div>` : ''}
       <p class="nota">Aparecem as faturas dos últimos 3 meses. Cada fatura vai do início ao fechamento (a de novembro é a que fecha no começo de dezembro). O Excel baixado sai do Valora sem criptografia: guarde em local seguro.</p>
     </div>
     <aside class="lado-mov">
