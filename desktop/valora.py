@@ -68,7 +68,8 @@ def atualizar_se_preciso():
         atual = os.path.abspath(sys.executable)
         novo = os.path.join(tempfile.gettempdir(), 'Valora-novo.exe')
         h = hashlib.sha256()
-        with urllib.request.urlopen(SITE + info['arquivo'], timeout=120) as r, open(novo, 'wb') as f:
+        link = info['arquivo'] if info['arquivo'].startswith('http') else SITE + info['arquivo']
+        with urllib.request.urlopen(link, timeout=180) as r, open(novo, 'wb') as f:
             while bloco := r.read(1 << 16):
                 h.update(bloco)
                 f.write(bloco)

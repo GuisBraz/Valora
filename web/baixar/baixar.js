@@ -17,7 +17,7 @@
       const link = document.querySelector(`[data-baixar="${k}"]`);
       if (!v[k]) { el.textContent = 'ainda não disponível'; link.setAttribute('aria-disabled', 'true'); continue; }
       el.textContent = `VERSÃO ${v[k].versao} · ${mb(v[k].tamanho)} · ${data(v[k].publicadoEm)}`;
-      link.href = '../' + v[k].arquivo;
+      link.href = /^https?:/.test(v[k].arquivo) ? v[k].arquivo : '../' + v[k].arquivo;
     }
   } catch {
     document.querySelectorAll('[data-meta]').forEach(el => { el.textContent = ''; });
