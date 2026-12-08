@@ -13,6 +13,7 @@ const SENHA_MIN = 10;
 
 let sessao = null;
 let codigoPendente = null;
+let digitalOk = false;          // o aparelho tem digital/rosto/PIN que o navegador pode usar
 let escondidoEm = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -26,6 +27,17 @@ function cartao(conteudo) {
   <p class="auth-rodape">🔒 Criptografia ponta a ponta: seus dados são cifrados neste aparelho. Nem o servidor consegue lê-los.</p>`;
 }
 
+/** Caixa "usar a digital" nas telas de senha (só quando o aparelho tem e ainda não está ativa). */
+const caixaDigital = () => (digitalOk && !sessao?.nuvem?.demonstracao && !sessao?.digitalAtiva
+  ? `<label class="check"><input type="checkbox" name="digital" ${matchMedia('(pointer: coarse)').matches ? 'checked' : ''}><span>Usar a digital para desbloquear neste aparelho</span></label>` : '');
+
+/** Depois de entrar com a senha: liga a digital, se a pessoa marcou. Um erro aqui não impede a entrada. */
+async function talvezAtivarDigital(f) {
+  if (!f.digital || !digitalOk || sessao.digitalAtiva) return;
+  try { await sessao.ativarDigital(f.senha); aviso('Digital ativada neste aparelho'); }
+  catch (e) { const { mensagemErro } = await import('./digital.js'); aviso('Digital não ativada: ' + mensagemErro(e)); }
+}
+
 const TELAS = {
   'sem-config': () => cartao(`
     <h1>Quase pronto</h1>
@@ -37,6 +49,7 @@ const TELAS = {
     <form data-form="entrar">
       <label class="campo"><span>E-mail</span><input name="email" type="email" autocomplete="username" required></label>
       <label class="campo"><span>Senha</span><input name="senha" type="password" autocomplete="current-password" required></label>
+      ${caixaDigital()}
       <div class="erro" hidden></div>
       <button class="botao largo">Entrar</button>
     </form>
@@ -77,11 +90,15 @@ const TELAS = {
   desbloquear: () => cartao(`
     <h1>Desbloquear</h1>
     <p class="nota">${esc(sessao.usuario.email)}</p>
+    ${sessao.digitalAtiva ? `<button class="botao largo botao-digital" data-auth="digital"><svg class="ic-dedo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v3a8 8 0 0 1-1.2 4.2M8.5 8.6A4 4 0 0 1 16 11v1.5M16 16a14 14 0 0 1-.9 4M5.2 6.6A8 8 0 0 1 20 11v2M4 11a8 8 0 0 1 .3-2.1M4 15v-1M8 11a4 4 0 0 1 0 0v3a4 4 0 0 1-.6 2.1M7.2 20a12 12 0 0 0 1.3-3"/></svg>Entrar com a digital</button>
+    <div class="erro erro-digital" hidden></div>
+    <div class="ou"><span>ou use a senha</span></div>` : ''}
     <form data-form="desbloquear">
       <input type="email" name="email" autocomplete="username" value="${esc(sessao.usuario.email)}" hidden>
-      <label class="campo"><span>Senha</span><input name="senha" type="password" autocomplete="current-password" required autofocus></label>
+      <label class="campo"><span>Senha</span><input name="senha" type="password" autocomplete="current-password" required ${sessao.digitalAtiva ? '' : 'autofocus'}></label>
+      ${caixaDigital()}
       <div class="erro" hidden></div>
-      <button class="botao largo">Desbloquear</button>
+      <button class="botao ${sessao.digitalAtiva ? 'sec ' : ''}largo">Desbloquear</button>
     </form>
     <div class="auth-links"><button class="link" data-auth="sair">Entrar com outra conta</button></div>`),
 
@@ -112,7 +129,28 @@ function tela(nome) {
   modo('auth');
   fecharFolha();
   raiz.innerHTML = TELAS[nome]();
-  raiz.querySelector('input:not([hidden])')?.focus();
+  if (nome === 'desbloquear' && sessao?.digitalAtiva) setTimeout(() => entrarComDigital(true), 250);
+  else raiz.querySelector('input:not([hidden])')?.focus();
+}
+
+let digitalEmAndamento = false;
+async function entrarComDigital(automatico = false) {
+  if (digitalEmAndamento) return;
+  const botao = raiz.querySelector('[data-auth=digital]');
+  const caixaErro = raiz.querySelector('.erro-digital');
+  if (!botao) return;
+  digitalEmAndamento = true;
+  botao.disabled = true;
+  if (caixaErro) caixaErro.hidden = true;
+  try {
+    const r = await sessao.desbloquearComDigital();
+    abrirApp(r);
+  } catch (e) {
+    const { mensagemErro } = await import('./digital.js');
+    botao.disabled = false;
+    if (!sessao.digitalAtiva) return tela('desbloquear');      // a chave não vale mais: volta para a senha
+    if (caixaErro && !(automatico && e?.name === 'NotAllowedError')) { caixaErro.textContent = mensagemErro(e); caixaErro.hidden = false; }
+  } finally { digitalEmAndamento = false; }
 }
 
 function erro(form, msg) {
@@ -153,14 +191,14 @@ async function encerrar(tipo) {
 
 // ---------- formulários ----------
 const envios = {
-  entrar: (f, form) => ocupado(form, 'Abrindo cofre…', async () => abrirApp(await sessao.entrar(f.email, f.senha))),
+  entrar: (f, form) => ocupado(form, 'Abrindo cofre…', async () => { const r = await sessao.entrar(f.email, f.senha); await talvezAtivarDigital(f); abrirApp(r); }),
   criar: (f, form) => ocupado(form, 'Criando…', async () => {
     validarNova(f);
     const r = await sessao.criarConta(f.email, f.senha);
     if (r.precisaConfirmar) return tela('confirme');
     abrirApp(r);
   }),
-  desbloquear: (f, form) => ocupado(form, 'Abrindo cofre…', async () => abrirApp(await sessao.desbloquear(f.senha))),
+  desbloquear: (f, form) => ocupado(form, 'Abrindo cofre…', async () => { const r = await sessao.desbloquear(f.senha); await talvezAtivarDigital(f); abrirApp(r); }),
   esqueci: (f, form) => ocupado(form, 'Enviando…', async () => {
     await sessao.pedirRedefinicao(f.email);
     raiz.querySelector('.auth-cartao').insertAdjacentHTML('beforeend', '<p class="nota">Se o e-mail tiver conta, o link chega em instantes.</p>');
@@ -186,6 +224,7 @@ const acoes = {
   tela: el => tela(el.dataset.tela),
   demo: () => iniciarDemo(),
   sair: () => encerrar('sair'),
+  digital: () => entrarComDigital(),
   copiar: async () => { try { await navigator.clipboard.writeText(codigoPendente); aviso('Código copiado'); } catch { aviso('Não deu para copiar: anote o código'); } },
   'baixar-codigo': () => {
     const txt = `Valora — código de recuperação\r\nConta: ${sessao.usuario.email}\r\n\r\n${codigoPendente}\r\n\r\nGuarde em local seguro. Sem ele não é possível recuperar os dados se a senha for esquecida.\r\n`;
@@ -234,6 +273,7 @@ async function iniciarSupabase() {
   if (!supa.configurado) return tela('sem-config');
   sessao = criarSessao({ nuvem: supa, store });
   ligarStatus();
+  digitalOk = await sessao.digitalSuportada();
   const recuperando = /type=recovery/.test(location.hash);
   supa.aoRecuperarSenha(() => tela('redefinir'));
   tela('carregando');

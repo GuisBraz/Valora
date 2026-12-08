@@ -76,3 +76,14 @@ Conferido em JavaScript ([`tests/cripto.test.mjs`](../tests/cripto.test.mjs)) e 
 - A senha e o código de recuperação são as únicas chaves. Se perder os dois, os dados não voltam.
 - O código JavaScript que faz a criptografia é servido pelo próprio site. Quem controlar a hospedagem poderia trocá-lo. É o limite de qualquer app web; um app instalado reduz esse risco.
 - Os arquivos exportados (CSV e backup) saem sem criptografia.
+
+## Desbloqueio pela digital (desde a 2.10)
+
+Opcional e por aparelho. Usa uma chave de acesso (passkey, WebAuthn) com a extensão **PRF**:
+
+1. Ao ativar, a pessoa confirma a senha. O app cria uma chave de acesso do Valora (`rp.id` = domínio do site, `userVerification: required`) e pede o PRF com um sal aleatório de 32 bytes.
+2. O resultado do PRF (32 bytes, só sai depois da digital/rosto/PIN) passa por HKDF `"valora:digital"` e vira uma chave AES-256-GCM.
+3. Essa chave cifra o **segredo do cofre** (contexto `"valora:cofre:digital"`). O resultado, o id da chave de acesso e o sal ficam **só no aparelho** (`localStorage`, `valora:digital:<id do usuário>`). Nada disso vai ao servidor.
+4. Para desbloquear, o app pede a chave de acesso com o mesmo sal, refaz a chave AES a partir do PRF e abre o segredo do cofre.
+
+A senha nunca é guardada. Trocar a senha não invalida a digital, porque o segredo do cofre não muda. Sair da conta apaga a digital do aparelho. Ela só serve para desbloquear uma sessão já logada; para entrar do zero, a senha continua sendo necessária.

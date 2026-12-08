@@ -4,6 +4,7 @@
 //   config, categorias, regras (um registro cada) e cada transação, boleto e conexão de banco (um registro por item).
 // A cada alteração, compara com o que já foi enviado e sobe só o que mudou, sempre cifrado.
 import * as cripto from './cripto.js';
+import * as digital from './digital.js';
 
 export function criarSessao({ nuvem, store, iteracoes = cripto.ITERACOES_PBKDF2 }) {
   let usuario = null;
@@ -154,6 +155,18 @@ export function criarSessao({ nuvem, store, iteracoes = cripto.ITERACOES_PBKDF2 
     return { primeiraVez: !linhas.length };
   }
 
+  /** Liga a digital neste aparelho (confirma a senha e cria a chave de acesso). */
+  async function ativarDigital(senha) {
+    const { chaveCofre } = await derivar(usuario.email, senha);
+    const cofre = await nuvem.lerCofre();
+    if (!cofre) throw new Error('Conta sem cofre.');
+    try { await cripto.abrirComSenha(chaveCofre, cofre); } catch { throw new Error('Senha incorreta.'); }
+    const { credId, sal, prf } = await digital.criar({ email: usuario.email });
+    try {
+      digital.guardar(usuario.id, { credId, sal, cofre: await cripto.cofreParaDigital(chaveCofre, cofre, prf), criadaEm: new Date().toISOString() });
+    } finally { prf.fill(0); }
+  }
+
   async function abrir(chaveCofre) {
     const cofre = await nuvem.lerCofre();
     let codigo = null;
@@ -192,6 +205,22 @@ export function criarSessao({ nuvem, store, iteracoes = cripto.ITERACOES_PBKDF2 
       const { senhaLogin, chaveCofre } = await derivar(email, senha);
       usuario = await nuvem.entrar(cripto.normalizarEmail(email), senhaLogin);
       return abrir(chaveCofre);
+    },
+
+    // ---------- digital ----------
+    digitalSuportada: () => digital.suportado(),
+    get digitalAtiva() { return Boolean(usuario && digital.ativa(usuario.id)); },
+    ativarDigital,
+    desativarDigital() { if (usuario) digital.esquecer(usuario.id); },
+    /** Já logado: abre o cofre com a digital, sem senha. */
+    async desbloquearComDigital() {
+      const s = digital.salvo(usuario.id);
+      if (!s) throw new Error('A digital não está ativa neste aparelho.');
+      const prf = await digital.lerSegredo(s);
+      try { chaves = await cripto.abrirComDigital(prf, s.cofre); }
+      catch { digital.esquecer(usuario.id); throw new Error('A chave da digital não abre mais este cofre. Entre com a senha e ative de novo.'); }
+      finally { prf.fill(0); }
+      return carregarDados();
     },
 
     /** Já logado (sessão guardada), só falta a senha para abrir o cofre. */
@@ -241,6 +270,7 @@ export function criarSessao({ nuvem, store, iteracoes = cripto.ITERACOES_PBKDF2 
     },
 
     async sair() {
+      if (usuario) digital.esquecer(usuario.id);
       await this.bloquear();
       await nuvem.sair();
       usuario = null;

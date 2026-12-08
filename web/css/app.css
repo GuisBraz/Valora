@@ -755,3 +755,9 @@ div.fora-resumos { padding: 10px 12px; border-radius: 10px; background: var(--bg
 .sobre-texto { margin: 6px 0 4px; line-height: 1.7; font-size: 15px; max-width: 560px; }
 .sobre-links { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .sobre-links .botao { text-decoration: none; }
+
+/* digital */
+.botao-digital { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 6px; }
+.ic-dedo { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ou { display: flex; align-items: center; gap: 10px; color: var(--sub); font-size: 13px; margin: 14px 0 10px; }
+.ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: var(--linha); }

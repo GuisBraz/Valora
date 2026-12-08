@@ -125,6 +125,22 @@ export async function abrirComSenha(chaveCofre, cofre) {
   try { return await chavesDoSegredo(segredo); } finally { segredo.fill(0); }
 }
 
+// ---------- digital (chave de acesso com PRF; ver digital.js) ----------
+const CTX_DIGITAL = 'valora:cofre:digital';
+const chaveDaDigital = async prf => derivarAes(await hkdfBase(prf), 'valora:digital');
+
+/** Abre o segredo do cofre com a senha e cifra de novo com o segredo da digital (fica só no aparelho). */
+export async function cofreParaDigital(chaveCofre, cofre, prf) {
+  const segredo = await decifrar(chaveCofre, cofre.cofre_senha, CTX_SENHA);
+  try { return await cifrar(await chaveDaDigital(prf), segredo, CTX_DIGITAL); } finally { segredo.fill(0); }
+}
+
+/** Abre o cofre com o segredo da digital. Lança erro se não bater. */
+export async function abrirComDigital(prf, cofreDigital) {
+  const segredo = await decifrar(await chaveDaDigital(prf), cofreDigital, CTX_DIGITAL);
+  try { return await chavesDoSegredo(segredo); } finally { segredo.fill(0); }
+}
+
 /** Troca a senha: abre com a antiga (ou com o código) e cifra de novo com a nova. */
 export async function recifrarCofre({ chaveAntiga, codigo, cofre, chaveNova }) {
   const segredo = chaveAntiga

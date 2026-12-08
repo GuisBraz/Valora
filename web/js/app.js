@@ -753,6 +753,23 @@ const acoes = {
     try { await sessao.trocarSenha(f.atual, f.nova); fecharFolha(); aviso('Senha trocada'); }
     catch (e) { aviso(e.message); el.disabled = false; el.textContent = 'Trocar senha'; }
   },
+  'ativar-digital': () => abrirFolha(`<h3>Entrar com a digital</h3>
+    <p class="nota">Confirme a senha uma vez. Depois o aparelho pede a sua digital (ou rosto / PIN) e cria uma <b>chave de acesso do Valora</b>.
+      Nas próximas vezes, a digital abre o app. A senha não fica salva e os dados continuam cifrados.</p>
+    <input type="email" autocomplete="username" value="${esc(sessao.usuario?.email || '')}" hidden>
+    <label class="campo"><span>Senha</span><input name="senha" type="password" autocomplete="current-password"></label>
+    <button class="botao largo" data-acao="confirmar-digital">Ativar digital</button>`),
+  'confirmar-digital': async el => {
+    const { senha } = lerForm(folhaCorpo);
+    if (!senha) return aviso('Digite a senha');
+    el.disabled = true; el.textContent = 'Aguardando a digital…';
+    try { await sessao.ativarDigital(senha); fecharFolha(); aviso('Digital ativada neste aparelho'); render(); }
+    catch (e) { const { mensagemErro } = await import('./digital.js'); aviso(mensagemErro(e)); el.disabled = false; el.textContent = 'Ativar digital'; }
+  },
+  'desativar-digital': () => {
+    if (!confirm('Desativar a digital neste aparelho? Para abrir o Valora vai precisar da senha.')) return;
+    sessao.desativarDigital(); aviso('Digital desativada neste aparelho'); render();
+  },
   'bloquear': () => aoSair?.('bloquear'),
   'sair': () => { if (confirm('Sair da conta neste aparelho?')) aoSair?.('sair'); },
   // relatórios
@@ -835,6 +852,8 @@ export function mostrarApp(s, { sair }) {
   estado.mes = store.mesAtual();
   estado.fat = { conta: '', chave: '', busca: '' };
   estado.buscando.clear();
+  estado.digitalOk = false;
+  if (!s.nuvem.demonstracao) s.digitalSuportada().then(v => { estado.digitalOk = v; if (estado.pagina === 'config') render(); });
   fecharFolha();
   store.migrar();
   render();

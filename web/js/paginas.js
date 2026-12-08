@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.9';
+const VERSAO = '2.10';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -679,6 +679,8 @@ export function config(estado, sessao) {
     <h2>Conta ${demo ? '<span class="selo">demonstração</span>' : ''}</h2>
     <div class="linha-cfg"><span>Nome<small>Usado na saudação</small></span><button class="botao sec peq" data-acao="editar-config">${esc(d.config.nome || 'Definir')}</button></div>
     <div class="linha-cfg"><span>E-mail<small>${esc(sessao?.usuario?.email || '')}</small></span></div>
+    ${!demo && (estado.digitalOk || sessao?.digitalAtiva) ? `<div class="linha-cfg"><span>Digital neste aparelho<small>${sessao.digitalAtiva ? 'Ativa: a digital (ou rosto / PIN) abre o Valora aqui' : 'Abra o Valora com a digital em vez da senha'}</small></span>
+      <button class="botao ${sessao.digitalAtiva ? 'sec' : ''} peq" data-acao="${sessao.digitalAtiva ? 'desativar-digital' : 'ativar-digital'}">${sessao.digitalAtiva ? 'Desativar' : 'Ativar'}</button></div>` : ''}
     <div class="botoes">
       ${demo ? '' : '<button class="botao sec" data-acao="trocar-senha">Trocar senha</button>'}
       <button class="botao sec" data-acao="bloquear">Bloquear agora</button>
