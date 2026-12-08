@@ -2,10 +2,10 @@
 import * as store from './store.js';
 import { brl, esc, nomeMes, mesCurto, dataCurta, diaLongo, nomeCat, iniciais, pct, variacao, corTema } from './util.js';
 import * as graficos from './graficos.js';
-import { nomeStatus } from './openfinance.js';
+import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.6';
+const VERSAO = '2.6.1';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -498,7 +498,7 @@ export function bancos(estado) {
     <div class="cartao-topo"><h2>Bancos conectados</h2>
       <span class="botoes">${cx.length ? `<button class="botao sec peq" data-acao="buscar-todos" ${estado.buscando.size ? 'disabled' : ''}>↻ Buscar todos</button>` : ''}<button class="botao peq" data-acao="conectar-banco">+ Conectar banco</button></span></div>
     ${cx.length ? `<div class="conexoes">${cx.map(c => linhaConexao(c, estado)).join('')}</div>
-      <p class="nota">Os bancos atualizam no MeuPluggy uma vez por dia. O Valora busca sozinho ao abrir (se a última busca tiver mais de 6 horas) e pelo botão “Buscar”. Os lançamentos chegam, passam pelas suas regras e são cifrados antes de ir para a nuvem.</p>`
+      <p class="nota">O MeuPluggy lê cada banco uma vez a cada 24 horas, sempre por volta do mesmo horário (isso não dá para mudar). O Valora busca sozinho uns 15 minutos depois dessa leitura, se estiver aberto; se não estiver, busca quando você abrir. O botão “Buscar” traz na hora o que o MeuPluggy já leu. Os lançamentos chegam, passam pelas suas regras e são cifrados antes de ir para a nuvem.</p>`
     : `<div class="passos-of">
         <p class="nota">O Valora lê seus bancos pelo <b>Open Finance</b> usando o <b>MeuPluggy</b> (grátis para uso pessoal). Sem IA: os lançamentos chegam e passam pelas suas regras de categoria.</p>
         <ol>
@@ -534,7 +534,9 @@ const hora = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const diaEHora = iso => {
   const x = new Date(iso), hoje = new Date();
   const ontem = new Date(); ontem.setDate(hoje.getDate() - 1);
-  const dia = x.toDateString() === hoje.toDateString() ? 'hoje' : x.toDateString() === ontem.toDateString() ? 'ontem' : dataCurta(x.toISOString().slice(0, 10));
+  const amanha = new Date(); amanha.setDate(hoje.getDate() + 1);
+  const dia = x.toDateString() === hoje.toDateString() ? 'hoje' : x.toDateString() === ontem.toDateString() ? 'ontem'
+    : x.toDateString() === amanha.toDateString() ? 'amanhã' : dataCurta(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`);
   return `${dia} às ${hora(iso)}`;
 };
 
@@ -547,15 +549,15 @@ function faixaBancos(estado) {
   const buscando = cx.some(c => estado.buscando.has(c.id));
   const ultima = cx.map(c => c.ultimaBusca).filter(Boolean).sort().at(0); // a mais antiga entre os bancos
   const erros = cx.filter(c => c.ultimoErro).length;
-  const agora = new Date().getHours();
-  const proxima = agora < 8 ? '8h' : agora < 15 ? '15h' : 'amanhã às 8h';
+  const prox = proximaBuscaGeral(cx);
+  const proxima = prox ? diaEHora(prox.toISOString()) : new Date().getHours() < 8 ? 'às 8h' : new Date().getHours() < 15 ? 'às 15h' : 'amanhã às 8h';
   const salTxt = !temSalario ? '' : !sal.esperado ? `${brl(sal.recebido)} recebido`
     : `${brl(sal.recebido)} de ${brl(sal.esperado)}${sal.diferenca > 0 ? ` · <span class="pos">+${brl(sal.diferenca)} extra</span>` : ''}`;
   return `<div class="faixa-bancos">
     ${cx.length ? `<div class="fb-bancos">
       <span class="fb-ic ${erros ? 'erro' : ''}" aria-hidden="true">${buscando ? '↻' : erros ? '!' : '✓'}</span>
       <span><b>${buscando ? 'Buscando nos bancos…' : ultima ? `Bancos lidos ${diaEHora(ultima)}` : 'Bancos ainda não lidos'}</b>
-        <small>${erros ? `${erros} com erro · ` : ''}busca sozinho às 8h e 15h · próxima ${proxima}</small></span>
+        <small>${erros ? `${erros} com erro · ` : ''}busca sozinho logo depois que o MeuPluggy lê cada banco · próxima ${proxima}</small></span>
       <button class="botao sec peq" data-acao="buscar-todos" ${buscando ? 'disabled' : ''}>↻ Atualizar</button>
     </div>` : ''}
     ${temSalario ? `<button class="fb-salario" data-acao="ver-salario"><span><b>Salário de ${esc(nomeMes(estado.mes).split(' ')[0].toLowerCase())}</b><small>${salTxt}</small></span><span class="fb-seta">›</span></button>` : ''}
@@ -581,7 +583,7 @@ function linhaConexao(c, estado) {
     <span class="conexao-meio">
       <b>${esc(c.nome)}</b>${c.banco && c.banco !== c.nome ? ` <small class="sub">${esc(c.banco)}</small>` : ''}
       <small class="${c.ultimoErro ? 'neg' : ok ? 'pos' : 'status-amarelo'}">${buscando ? 'Buscando…' : esc(c.ultimoErro || nomeStatus(c.status))}</small>
-      <small class="sub">Última busca ${haQuanto(c.ultimaBusca)}${c.atualizadoNoBanco ? ` · banco atualizado ${haQuanto(c.atualizadoNoBanco)}` : ''}${c.ultimasNovas != null ? ` · ${c.ultimasNovas} ${c.ultimasNovas === 1 ? 'novo' : 'novos'} na última busca` : ''}</small>
+      <small class="sub">Última busca ${haQuanto(c.ultimaBusca)}${c.atualizadoNoBanco ? ` · MeuPluggy leu o banco ${diaEHora(c.atualizadoNoBanco)}${proximaLeitura(c) ? ` (próxima leitura por volta de ${hora(new Date(proximaLeitura(c).getTime() - 15 * 60e3).toISOString())})` : ''}` : ''}${c.ultimasNovas != null ? ` · ${c.ultimasNovas} ${c.ultimasNovas === 1 ? 'novo' : 'novos'} na última busca` : ''}</small>
       ${(c.contas || []).length ? `<span class="conexao-contas">${c.contas.map(k => `<span>${esc(k.nome)}${k.saldo != null ? ` <b>${brl(k.saldo)}</b>` : ''}${k.recebidos != null ? `<small class="sub">${k.recebidos} ${k.recebidos === 1 ? 'lançamento' : 'lançamentos'} na busca${k.pendentes ? ` · ${k.pendentes} pendentes${k.cartao ? '' : ' (entram quando o banco confirmar)'}` : ''}${k.de ? ` · ${dataCurta(k.de)} a ${dataCurta(k.ate)}` : ''}</small>` : ''}</span>`).join('')}</span>` : ''}
     </span>
     <span class="botoes">

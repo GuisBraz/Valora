@@ -486,24 +486,13 @@ async function buscarConexao(id, { silencioso = false, completo = false } = {}) 
 }
 
 /**
- * Busca automática às 8h e às 15h. Os dados são cifrados no aparelho, então quem busca é o site:
- * se estiver aberto no horário busca na hora; se abrir depois, busca o horário que perdeu.
+ * Busca automática logo depois que o MeuPluggy lê cada banco (veja openfinance.precisaBuscar).
+ * Os dados são cifrados no aparelho, então quem busca é o site: se estiver aberto na hora busca na hora;
+ * se abrir depois, busca o que perdeu.
  */
-const HORARIOS_BUSCA = [8, 15];
-function ultimoHorario(agora = new Date()) {
-  for (let atras = 0; atras < 2; atras++) {
-    const dia = new Date(agora); dia.setDate(dia.getDate() - atras);
-    for (const h of [...HORARIOS_BUSCA].reverse()) {
-      const x = new Date(dia); x.setHours(h, 0, 0, 0);
-      if (x <= agora) return x;
-    }
-  }
-  return null;
-}
 async function buscarAoAbrir() {
-  const marco = ultimoHorario();
-  const tentouAgora = c => c.ultimaTentativa && Date.now() - new Date(c.ultimaTentativa) < 30 * 60e3; // erro: espera 30 min
-  const atrasadas = store.conexoes().filter(c => (!c.ultimaBusca || (marco && new Date(c.ultimaBusca) < marco)) && !tentouAgora(c));
+  const tentouAgora = c => c.ultimoErro && c.ultimaTentativa && Date.now() - new Date(c.ultimaTentativa) < 30 * 60e3; // erro: espera 30 min
+  const atrasadas = store.conexoes().filter(c => openfinance.precisaBuscar(c) && !tentouAgora(c));
   for (const c of atrasadas) await buscarConexao(c.id, { silencioso: true });
 }
 let relogioBusca = null;

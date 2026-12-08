@@ -94,3 +94,19 @@ test('remover dados de exemplo mantém os lançamentos reais do banco', async ()
   assert.equal(d.config.salarioPrevisto, 0);
   assert.ok(d.regras.length > 0);
 });
+
+test('busca automática logo depois da leitura diária do MeuPluggy', async () => {
+  const { precisaBuscar, proximaLeitura } = await import('../web/js/openfinance.js');
+  const c = { atualizadoNoBanco: '2026-12-07T12:00:00-03:00', ultimaBusca: '2026-12-07T21:00:00-03:00' };
+  assert.equal(proximaLeitura(c).toISOString(), new Date('2026-12-08T12:15:00-03:00').toISOString());
+  assert.equal(precisaBuscar(c, new Date('2026-12-08T11:00:00-03:00')), false); // antes da leitura
+  assert.equal(precisaBuscar(c, new Date('2026-12-08T12:20:00-03:00')), true);  // logo depois
+  // buscou 12:20 mas o banco ainda não tinha sido lido: espera 1 h e tenta de novo
+  const c2 = { ...c, ultimaBusca: '2026-12-08T12:20:00-03:00' };
+  assert.equal(precisaBuscar(c2, new Date('2026-12-08T12:50:00-03:00')), false);
+  assert.equal(precisaBuscar(c2, new Date('2026-12-08T13:25:00-03:00')), true);
+  // leu: a próxima passa para o dia seguinte
+  const c3 = { atualizadoNoBanco: '2026-12-08T12:05:00-03:00', ultimaBusca: '2026-12-08T12:20:00-03:00' };
+  assert.equal(precisaBuscar(c3, new Date('2026-12-08T18:00:00-03:00')), false);
+  assert.equal(precisaBuscar({}, new Date()), true); // nunca buscou
+});

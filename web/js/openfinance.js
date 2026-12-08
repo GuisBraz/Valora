@@ -96,6 +96,45 @@ const NOMES_STATUS = {
 };
 export const nomeStatus = s => NOMES_STATUS[s] || s || '—';
 
+/**
+ * O MeuPluggy lê cada banco uma vez a cada 24 h (não dá para mudar). O Valora busca uns minutos depois:
+ * leitura prevista = última leitura do banco + 24 h + folga. Se o banco ainda não tiver sido lido, tenta de hora em hora.
+ * Sem a data de leitura, usa os horários fixos (8h e 15h).
+ */
+export const FOLGA_LEITURA_MIN = 15;
+const HORARIOS_FIXOS = [8, 15];
+export function proximaLeitura(conexao) {
+  if (!conexao?.atualizadoNoBanco) return null;
+  const t = new Date(conexao.atualizadoNoBanco).getTime();
+  if (Number.isNaN(t)) return null;
+  return new Date(t + 24 * 3600e3 + FOLGA_LEITURA_MIN * 60e3);
+}
+function ultimoHorarioFixo(agora) {
+  for (let atras = 0; atras < 2; atras++) {
+    const dia = new Date(agora); dia.setDate(dia.getDate() - atras);
+    for (const h of [...HORARIOS_FIXOS].reverse()) {
+      const x = new Date(dia); x.setHours(h, 0, 0, 0);
+      if (x <= agora) return x;
+    }
+  }
+  return null;
+}
+/** Esta conexão precisa de busca agora? */
+export function precisaBuscar(conexao, agora = new Date()) {
+  const ultima = conexao.ultimaBusca ? new Date(conexao.ultimaBusca) : null;
+  if (!ultima) return true;
+  const prevista = proximaLeitura(conexao);
+  if (!prevista) { const marco = ultimoHorarioFixo(agora); return !!marco && ultima < marco; }
+  if (agora < prevista) return false;
+  // passou da hora: busca uma vez e, se o banco ainda não tiver sido lido, de novo a cada hora
+  return ultima < prevista || agora - ultima >= 3600e3;
+}
+/** Próxima busca automática prevista entre todas as conexões (para mostrar na tela). */
+export function proximaBuscaGeral(conexoes, agora = new Date()) {
+  const datas = conexoes.map(proximaLeitura).filter(Boolean).map(d => (d < agora ? new Date(agora.getTime() + 3600e3) : d));
+  return datas.length ? new Date(Math.min(...datas)) : null;
+}
+
 /** Chama o intermediário. `nuvem.chamarFuncao` existe no Supabase e no modo demonstração. */
 export async function chamar(nuvem, corpo) {
   if (!nuvem.chamarFuncao) throw new Error('Open Finance indisponível nesta versão.');
