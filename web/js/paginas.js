@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.8';
+const VERSAO = '2.8.1';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -134,7 +134,7 @@ export function inicio(estado) {
     <section class="kpi clicavel" data-acao="ver-resumo" data-parte="saldo" title="Ver os lançamentos">
       <div class="kpi-rotulo"><i class="leg s3"></i>Saldo do mês</div>
       <div class="kpi-valor ${r.saldo < 0 ? 'neg' : ''}">${brl(r.saldo)}</div>
-      <div class="kpi-sub">entradas − saídas${r.guardado ? ` · ${brl(r.guardado)} guardado` : ''}</div>
+      <div class="kpi-sub">entradas − saídas</div>
       <div class="spark" data-spark="saldo"></div>
     </section>
   </div>
@@ -144,23 +144,22 @@ export function inicio(estado) {
   ${resumoRedondo(r, estado)}`;
 }
 
-/** Fatias do resumo do mês: as saídas por tipo, o guardado e o que sobrou (o círculo inteiro são as entradas). */
+/** Fatias do resumo do mês: as saídas por tipo e o que sobrou (o círculo inteiro são as entradas). O guardado não entra. */
 export function fatiasResumo(r) {
   const f = [
     { k: 'cartoes', nome: 'Cartões', valor: r.partes.cartoes, cor: '#f47230' },
     { k: 'boletos', nome: 'Boletos', valor: r.partes.boletos, cor: '#f2a600' },
     { k: 'transferencias', nome: 'Pix e transferências', valor: r.partes.transferencias, cor: '#6a4ce2' },
-    { k: 'guardado', nome: 'Guardado', valor: r.guardado, cor: '#008a17' },
   ].filter(x => x.valor > 0.004);
-  const sobrou = Math.round((r.entradas - r.saidas - r.guardado) * 100) / 100;
+  const sobrou = Math.round((r.entradas - r.saidas) * 100) / 100;
   if (sobrou > 0.004) f.push({ nome: 'Sobrou', valor: sobrou, cor: '#9fc3ef' });
   return f.map(x => ({ ...x, cor: corTema(x.cor) }));
 }
 
 function resumoRedondo(r) {
   const fatias = fatiasResumo(r);
-  const base = Math.max(r.entradas, r.saidas + r.guardado);
-  const passou = r.saidas + r.guardado - r.entradas;
+  const base = Math.max(r.entradas, r.saidas);
+  const passou = r.saidas - r.entradas;
   const fora = store.cartoes().filter(store.cartaoForaDosResumos);
   return `<section class="cartao resumo-mes">
     <div class="cartao-topo"><h2>Resumo do mês</h2><small class="sub">clique numa linha para ver os lançamentos</small></div>
@@ -175,7 +174,7 @@ function resumoRedondo(r) {
         <button class="rl-linha rl-total" data-acao="ver-resumo" data-parte="saldo"><span>Saldo do mês <small>entradas − saídas</small></span><b class="${r.saldo < 0 ? 'neg' : 'pos'}">${brl(r.saldo)}</b></button>
       </div>
     </div>
-    <p class="nota">Saídas = compras dos cartões + boletos + Pix e transferências para outras pessoas. O pagamento da fatura não entra (as compras já estão nos cartões) e as aplicações aparecem como Guardado.${fora.length ? ` ${esc(fora.join(', '))} ${fora.length === 1 ? 'está' : 'estão'} fora dos resumos.` : ''}</p>
+    <p class="nota">Saídas = compras dos cartões + boletos + Pix e transferências para outras pessoas. O pagamento da fatura (as compras já estão nos cartões) e o que você guarda em aplicações não entram.${fora.length ? ` ${esc(fora.join(', '))} ${fora.length === 1 ? 'está' : 'estão'} fora dos resumos.` : ''}</p>
   </section>`;
 }
 
@@ -755,7 +754,7 @@ export function desenharGraficos(raiz, estado) {
   if (ev) graficos.evolucao(ev, serie, estado.mes);
   if (ro) {
     const r = store.resumo(estado.mes);
-    graficos.rosca(ro, fatiasResumo(r), { centro: brl(r.saldo).replace(/,\d\d$/, ''), subCentro: 'saldo do mês', tamanho: 230, base: Math.max(r.entradas, r.saidas + r.guardado), rotulo: 'das entradas', centroNeg: r.saldo < 0, vazio: 'Sem lançamentos neste mês.' });
+    graficos.rosca(ro, fatiasResumo(r), { centro: brl(r.saldo).replace(/,\d\d$/, ''), subCentro: 'saldo do mês', tamanho: 230, base: Math.max(r.entradas, r.saidas), rotulo: 'das entradas', centroNeg: r.saldo < 0, vazio: 'Sem lançamentos neste mês.' });
   }
   const ult = serie.slice(-6);
   const cls = { entradas: 'g-s1', saidas: 'g-s2', saldo: 'g-s3' };

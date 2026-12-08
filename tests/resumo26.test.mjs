@@ -33,6 +33,12 @@ test('saídas = cartões + boletos + Pix; fatura e aplicação ficam fora', () =
   assert.equal(r.saldo, 1850);
 });
 
+test('o guardado não é saída: não desconta do "ainda posso gastar"', () => {
+  base();
+  const r = store.resumo(mes);
+  assert.equal(Math.round((r.disponivel - (r.entradas + r.salarioAReceber - r.saidas - r.aPagar)) * 100), 0);
+});
+
 test('cartão fora dos resumos: some dos totais, mas continua na fatura', () => {
   base();
   store.marcarCartaoFora('Cartão Outro', true);

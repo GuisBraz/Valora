@@ -671,8 +671,8 @@ export function resumo(mes) {
     catReserva.orcamento = ideal;
     reserva = { nome: catReserva.nome, cor: catReserva.cor, base, outras, sobra, ideal, guardado: guardadoR, falta: Math.max(0, centavos(ideal - guardadoR)), pct: ideal > 0 ? guardadoR / ideal : null };
   }
-  // o que já foi guardado não está mais disponível; o que "falta guardar" não trava o gasto
-  const disponivel = entradas + salarioAReceber - saidas - guardado - aPagar;
+  // o que foi guardado (aplicações) não é saída e não entra nesta conta
+  const disponivel = entradas + salarioAReceber - saidas - aPagar;
 
   const fechar = lista => lista.map(c => {
     const total = c.gasto + c.previsto;

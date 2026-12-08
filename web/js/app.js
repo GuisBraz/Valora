@@ -542,7 +542,7 @@ function verResumo(parte) {
     boletos: 'Boletos pagos no mês: os cadastrados no Valora e os pagamentos de boleto que vieram do banco.',
     transferencias: 'Pix, transferências e outros pagamentos que saíram das suas contas para outras pessoas.',
     guardado: 'Aplicações, RDB, CDB e poupança do mês (categoria Reserva de emergência).',
-    saldo: 'Entradas − Saídas. O que foi guardado não é saída.',
+    saldo: 'Entradas − Saídas. O que você guarda em aplicações não entra.',
   }[parte];
   abrirFolha(`<h3>${esc(PARTES_RESUMO[parte] || '')} <small class="sub">${esc(nomeMes(estado.mes))}</small></h3>
     <div class="info-banco"><b>${brl(total)}</b>${n} ${n === 1 ? 'lançamento' : 'lançamentos'} · ${explica}</div>
@@ -560,11 +560,11 @@ function verConta() {
       ${l('Entradas do mês', brl(r.entradas))}
       ${r.salarioAReceber ? l('Salário ainda a receber', '+ ' + brl(r.salarioAReceber)) : ''}
       ${l('Saídas já feitas (cartões, boletos, Pix)', '− ' + brl(r.saidas))}
-      ${r.guardado ? l('Guardado (aplicações)', '− ' + brl(r.guardado)) : ''}
       ${l('Boletos a pagar', '− ' + brl(r.aPagar))}
       ${l('Ainda posso gastar', brl(r.disponivel), 'total')}
       ${r.porDia != null && r.disponivel > 0 ? l(`Por dia (${r.diasRestantes} ${r.diasRestantes === 1 ? 'dia' : 'dias'})`, brl(r.porDia)) : ''}
     </div>
+    ${r.guardado ? `<p class="nota">O que você guardou em aplicações (${brl(r.guardado)}) não entra nesta conta: não é saída.</p>` : ''}
     <button class="botao largo sec" data-acao="fechar-folha">Entendi</button>`);
 }
 
