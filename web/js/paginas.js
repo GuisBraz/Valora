@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.4.4';
+const VERSAO = '2.5';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -620,13 +620,13 @@ export function relatorios(estado) {
     ${rel.fatura ? `<div class="info-banco rel-fatura"><b>${esc(rel.fatura.conta)} · ${rotuloFatura(rel.fatura)}</b>Itens ${brl(rel.fatura.total)}${rel.fatura.pendentes ? ` (${brl(rel.fatura.totalPendentes)} pendentes no banco)` : ''}${rel.fatura.totalBanco != null ? ` · ${rel.fatura.aberta ? 'banco informa agora' : 'total no banco'} ${brl(rel.fatura.totalBanco)}` : ''}. O período (De/Até) não vale com uma fatura escolhida.</div>` : ''}
     <div class="rel-total">
       <span>${rel.lancamentos ?? rel.linhas.length} ${(rel.lancamentos ?? rel.linhas.length) === 1 ? 'linha' : 'linhas'} · resultado <b class="${rel.total < 0 ? 'neg' : 'pos'}">${brl(rel.total)}</b></span>
-      <button class="botao" data-acao="rel-baixar" ${rel.linhas.length ? '' : 'disabled'}>Baixar planilha (CSV)</button>
+      <button class="botao" data-acao="rel-baixar" ${rel.linhas.length ? '' : 'disabled'}>Baixar planilha (Excel)</button>
     </div>
     ${rel.linhas.length ? `<div class="tabela-rolagem"><table class="tabela">
       <thead><tr>${rel.colunas.map((c, i) => `<th class="${rel.numericas.includes(i) ? 'num' : ''}">${esc(c)}</th>`).join('')}</tr></thead>
       <tbody>${mostrar.map((l, li) => `<tr class="${destaque.has(li) ? 'subtotal' : ''}">${l.map((v, i) => `<td class="${rel.numericas.includes(i) ? 'num' : ''}">${fmt(v, i)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>${rel.linhas.length > mostrar.length ? `<p class="nota">Mostrando ${mostrar.length} de ${rel.linhas.length} linhas. A planilha baixada tem tudo.</p>` : ''}` : '<div class="vazio">Nada nesse filtro.</div>'}
-    <p class="nota">O CSV abre no Excel e no Google Planilhas (separador “;”, vírgula nos centavos). Ele sai do Valora sem criptografia: guarde em local seguro.</p>
+    <p class="nota">A planilha (.xlsx) abre no Excel e no Google Planilhas, já formatada. Ela sai do Valora sem criptografia: guarde em local seguro.</p>
   </section>
 
   <section class="cartao">

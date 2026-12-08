@@ -4,6 +4,7 @@ import * as paginas from './paginas.js';
 import { brl, esc, nomeMes, dataCurta, aoTrocarTema, trocarTema, modoEscuro } from './util.js';
 import { esconderDica } from './graficos.js';
 import * as openfinance from './openfinance.js';
+import { gerarXlsx, TIPO_XLSX } from './planilha.js';
 
 const { NAO_CONTAR } = store;
 let sessao = null;
@@ -568,8 +569,8 @@ const acoes = {
     const linhas = [...f.itens].sort((a, b) => a.data.localeCompare(b.data))
       .map(t => [t.data, t.descricao, t.categoria === NAO_CONTAR ? 'Não contar' : t.categoria || 'A classificar', t.pendente ? 'Pendente' : 'Confirmada', Math.round(sinal(t) * 100) / 100]);
     const lado = [['VALOR TOTAL:', Math.round(-f.total * 100) / 100], ['FATURA:', paginas.rotuloFatura(f).replace(/<[^>]+>/g, '')], ['CARTÃO:', f.conta]];
-    const nome = `fatura-${store.normalizar(f.conta).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}-fecha-${f.fechamento}.csv`;
-    baixar(nome, store.paraCSV({ colunas: ['Data', 'Descrição', 'Categoria', 'Situação', 'Valor'], linhas, numericas: [4], lado }), 'text/csv');
+    const nome = `fatura-${store.normalizar(f.conta).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}-fecha-${f.fechamento}.xlsx`;
+    baixar(nome, gerarXlsx({ aba: `Fatura ${f.fechamento.split('-').reverse().join('-')}`, colunas: ['Data', 'Descrição', 'Categoria', 'Situação', 'Valor'], linhas, numericas: [4], lado }), TIPO_XLSX);
   },
   'aba-config': el => {
     estado.cfgAba = el.dataset.aba;
@@ -695,11 +696,11 @@ const acoes = {
   },
   'rel-baixar': () => {
     const f = estado.rel;
-    const nome = f.fatura ? `valora-fatura-${store.normalizar(f.fatura).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}.csv` : `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.bancos.length === 1 ? '-' + store.normalizar(f.bancos[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.csv`;
+    const nome = f.fatura ? `valora-fatura-${store.normalizar(f.fatura).replace(/[^A-Z0-9]+/g, '-').toLowerCase()}.xlsx` : `valora-${f.agrupar}-${f.de}-a-${f.ate}${f.bancos.length === 1 ? '-' + store.normalizar(f.bancos[0]).replace(/[^A-Z0-9]+/g, '-').toLowerCase() : ''}.xlsx`;
     const rel = store.relatorio(f);
     const periodo = rel.fatura ? paginas.rotuloFatura(rel.fatura).replace(/<[^>]+>/g, '') : `${f.de.split('-').reverse().join('/')} a ${f.ate.split('-').reverse().join('/')}`;
     const lado = [['VALOR TOTAL:', rel.total], [rel.fatura ? 'FATURA:' : 'PERÍODO:', periodo], ['BANCOS:', f.bancos.length ? f.bancos.join(', ') : 'Todos']];
-    baixar(nome, store.paraCSV({ ...rel, lado }), 'text/csv');
+    baixar(nome, gerarXlsx({ ...rel, aba: rel.fatura ? 'Fatura' : 'Relatório', lado }), TIPO_XLSX);
   },
   'fatura-conta': el => {
     const conta = el.dataset.conta;
