@@ -4,3 +4,14 @@ node_modules/
 .DS_Store
 .firebase/
 firebase-debug.log
+
+# texto do Sobre (publicado no site, fora do repositório)
+web/sobre.json
+
+# app de PC (gerado)
+desktop/build/
+desktop/dist/
+desktop/__pycache__/
+
+# apps gerados para instalar
+apps/

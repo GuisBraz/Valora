@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "br.app.valora",
+    "sha256_cert_fingerprints": ["65:CA:A5:C2:63:80:25:D5:53:F1:17:4B:1D:3A:02:B4:8A:EA:62:EE:8E:E8:A4:39:1D:53:CD:B7:67:59:50:24"]
+  }
+}]

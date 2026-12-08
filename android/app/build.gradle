@@ -1,0 +1,42 @@
+// App Android do Valora: Trusted Web Activity (o próprio site em tela cheia, sem barra de endereço).
+plugins { id 'com.android.application' }
+
+def props = new Properties()
+def arqChave = rootProject.file('keystore.properties')   // fica fora do repositório
+if (arqChave.exists()) arqChave.withInputStream { props.load(it) }
+
+android {
+    namespace 'br.app.valora'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'br.app.valora'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        release {
+            if (arqChave.exists()) {
+                storeFile rootProject.file(props['storeFile'])
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

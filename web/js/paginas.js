@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.8.1';
+const VERSAO = '2.9';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -658,6 +658,12 @@ function linhaConexao(c, estado) {
 // ---------- Configurações ----------
 export const ABAS_CONFIG = { conta: 'Conta', bancos: 'Open Finance', mes: 'Meu mês', categorias: 'Categorias', regras: 'Regras', sobre: 'Sobre' };
 
+// Texto do "Sobre": vem de sobre.json, que é publicado com o site mas fica fora do repositório.
+const SOBRE_PADRAO = 'Valora é um app de controle financeiro pessoal: junta contas e cartões pelo Open Finance, separa os gastos por categoria e mostra quanto ainda dá para gastar no mês. Os dados ficam cifrados no seu aparelho. Desenvolvido por GuisBraz.';
+let sobreTexto = '';
+export const textoSobre = () => sobreTexto || SOBRE_PADRAO;
+export function definirSobre(j) { if (j && typeof j.texto === 'string') sobreTexto = j.texto.trim(); }
+
 export function config(estado, sessao) {
   const d = store.dados();
   const aba = ABAS_CONFIG[estado.cfgAba] ? estado.cfgAba : 'conta';
@@ -731,11 +737,16 @@ export function config(estado, sessao) {
     <div class="linha-cfg"><span>7. Nenhuma bateu<small>Outros (saídas) e Outras entradas</small></span></div>
   </section>`,
     sobre: `
-  <section class="cartao">
-    <h2>Sobre</h2>
-    <div class="linha-cfg"><span>Valora<small>Versão ${VERSAO} · controle financeiro sem IA</small></span></div>
-    <div class="linha-cfg"><span>Privacidade<small>Seus dados são cifrados no aparelho (AES-256-GCM, chave derivada da senha com PBKDF2, 600 mil iterações). O servidor só guarda texto embaralhado.</small></span></div>
-    <div class="linha-cfg"><span>Código-fonte<small>github.com/GuisBraz/Valora</small></span></div>
+  <section class="cartao sobre-app">
+    <img class="sobre-logo" src="img/valora-logo.png" alt="">
+    <h2 class="sobre-nome">Valora</h2>
+    <div class="sobre-lema">Controle. Planeje. Conquiste.</div>
+    <p class="sobre-texto">${esc(textoSobre())}</p>
+    <div class="sobre-links">
+      <a class="botao" href="https://guisbraz.github.io/portifolio/" target="_blank" rel="noopener noreferrer">Ver meu portfólio ↗</a>
+      <a class="botao sec" href="https://www.linkedin.com/in/guilherme-santos-66b8162a0" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+    </div>
+    <small class="sub">Versão ${VERSAO}</small>
   </section>`,
   };
   if (aba === 'bancos') return `${abas}<div class="cfg-bancos">${bancos(estado)}</div>`;

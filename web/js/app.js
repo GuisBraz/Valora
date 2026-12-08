@@ -8,6 +8,10 @@ import { gerarXlsx, TIPO_XLSX } from './planilha.js';
 import { iniciarOcultar, alternarValores } from './ocultar.js';
 
 iniciarOcultar();
+fetch('sobre.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).then(j => {
+  paginas.definirSobre(j);
+  if (j && estado.pagina === 'config' && estado.cfgAba === 'sobre') render();
+}).catch(() => { /* sem o arquivo: fica o texto padrão */ });
 
 const { NAO_CONTAR } = store;
 let sessao = null;
