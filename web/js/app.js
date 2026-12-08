@@ -5,6 +5,9 @@ import { brl, esc, nomeMes, dataCurta, aoTrocarTema, trocarTema, modoEscuro } fr
 import { esconderDica } from './graficos.js';
 import * as openfinance from './openfinance.js';
 import { gerarXlsx, TIPO_XLSX } from './planilha.js';
+import { iniciarOcultar, alternarValores } from './ocultar.js';
+
+iniciarOcultar();
 
 const { NAO_CONTAR } = store;
 let sessao = null;
@@ -575,6 +578,7 @@ const acoes = {
     setTimeout(() => paginas.desenharGraficos(conteudo, estado), 220);
   },
   'trocar-tema': () => trocarTema(),
+  'ocultar-valores': () => alternarValores(),
   'abrir-menu': () => document.body.classList.add('menu-aberto'),
   'fechar-menu': () => document.body.classList.remove('menu-aberto'),
   'fechar-folha': fecharFolha,

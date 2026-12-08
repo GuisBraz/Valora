@@ -151,7 +151,12 @@ body.sem-mes .seletor-mes { display: none; }
 }
 .tema:hover { color: var(--primaria); border-color: var(--primaria); }
 .tema svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-[data-tema="claro"] .tema .sol, [data-tema="escuro"] .tema .lua { display: none; }
+[data-tema="claro"] .tema:not(.olho) .sol, [data-tema="escuro"] .tema:not(.olho) .lua { display: none; }
+/* olhinho: valores ocultos */
+.olho .olho-fechado, body.ocultar-valores .olho .olho-aberto { display: none; }
+body.ocultar-valores .olho .olho-fechado { display: block; }
+body.ocultar-valores .olho { color: var(--primaria); border-color: var(--primaria); }
+body.ocultar-valores .din { filter: blur(7px); user-select: none; transition: filter .15s; }
 
 .conteudo { padding: 10px 40px 56px; max-width: 1360px; }
 
@@ -492,13 +497,15 @@ body[data-tela="inicio"] .topo-esq > div { visibility: hidden; }
   .topo-titulo { font-size: 20px; color: #fff; }
   .topo-titulo em { color: #9cc4ff; }
   .topo-dir { width: 100%; order: 3; }
-  .topo-esq { flex: 1; padding-right: 96px; }
+  .topo-esq { flex: 1; padding-right: 140px; }
   .seletor-mes { flex: 1; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); justify-content: space-between; }
   .seletor-mes button { color: #fff; padding: 8px 14px; }
   .seletor-mes .seletor-rotulo { color: #fff; min-width: 0; flex: 1; }
   body.sem-mes .topo-dir { width: auto; }
   .tema { position: absolute; right: 14px; top: calc(10px + env(safe-area-inset-top)); width: 36px; height: 36px; background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.18); color: #fff; }
-  .sync { position: absolute; right: 60px; top: calc(23px + env(safe-area-inset-top)); }
+  .tema.olho { right: 58px; }
+  body.ocultar-valores .tema.olho { color: #14254a; background: var(--ouro); border-color: var(--ouro); }
+  .sync { position: absolute; right: 104px; top: calc(23px + env(safe-area-inset-top)); }
   .novo-topo { display: none; }
 
   .conteudo { padding: 18px 16px 32px; }
