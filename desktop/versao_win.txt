@@ -1,0 +1,16 @@
+# Identificação do Valora.exe (aparece em Propriedades → Detalhes). Mantenha filevers igual ao VERSAO de valora.py.
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(1, 2, 0, 0), prodvers=(1, 2, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('041604B0', [
+      StringStruct('CompanyName', 'Valora'),
+      StringStruct('FileDescription', 'Valora - controle financeiro pessoal'),
+      StringStruct('FileVersion', '1.2.0'),
+      StringStruct('InternalName', 'Valora'),
+      StringStruct('LegalCopyright', 'Valora'),
+      StringStruct('OriginalFilename', 'Valora.exe'),
+      StringStruct('ProductName', 'Valora'),
+      StringStruct('ProductVersion', '1.2.0')])]),
+    VarFileInfo([VarStruct('Translation', [0x0416, 1200])])
+  ]
+)

@@ -14,12 +14,11 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import urllib.request
 
 import webview
 
-VERSAO = '1.1.0'   # versão do app de PC (o site tem a sua própria)
+VERSAO = '1.2.0'   # versão do app de PC (o site tem a sua própria)
 SITE = os.environ.get('VALORA_URL', 'https://valora-gb.web.app/')
 URL = f"{SITE}?app=pc&v={VERSAO}"
 ARQ_VERSAO = SITE + 'downloads/versao.json'
@@ -66,7 +65,9 @@ def atualizar_se_preciso():
         if numero(info.get('versao', '0')) <= numero(VERSAO):
             return False
         atual = os.path.abspath(sys.executable)
-        novo = os.path.join(tempfile.gettempdir(), 'Valora-novo.exe')
+        pasta = os.path.dirname(atual)
+        novo = os.path.join(pasta, 'Valora.novo')
+        antigo = os.path.join(pasta, 'Valora.antigo')
         h = hashlib.sha256()
         link = info['arquivo'] if info['arquivo'].startswith('http') else SITE + info['arquivo']
         with urllib.request.urlopen(link, timeout=180) as r, open(novo, 'wb') as f:
@@ -76,34 +77,31 @@ def atualizar_se_preciso():
         if h.hexdigest().lower() != str(info.get('sha256', '')).lower():
             os.remove(novo)
             return False
-        # Um .cmd espera este processo fechar, troca o arquivo e abre a versão nova.
-        script = os.path.join(tempfile.gettempdir(), 'valora-atualizar.cmd')
-        linhas = [
-            '@echo off',
-            'set /a n=0',
-            ':tenta',
-            f'move /y "{novo}" "{atual}" >nul 2>&1 && goto ok',
-            'set /a n+=1',
-            'if %n% geq 40 goto falhou',
-            'timeout /t 1 /nobreak >nul',
-            'goto tenta',
-            ':falhou',
-            f'start "" "{atual}" --sem-atualizar',
-            'goto fim',
-            ':ok',
-            f'start "" "{atual}"',
-            ':fim',
-            '(goto) 2>nul & del "%~f0"',
-        ]
-        with open(script, 'w', encoding='mbcs', errors='replace', newline='\r\n') as f:
-            f.write('\n'.join(linhas) + '\n')
-        subprocess.Popen(['cmd', '/c', script], creationflags=0x08000000)  # sem janela
+        # O Windows deixa renomear o .exe em uso: o atual vira "Valora.antigo" (apagado na próxima abertura)
+        # e o baixado assume o nome. Depois abre a versão nova normalmente.
+        if os.path.exists(antigo):
+            os.remove(antigo)
+        os.replace(atual, antigo)
+        os.replace(novo, atual)
+        # PYINSTALLER_RESET_ENVIRONMENT: o novo processo começa do zero, sem herdar a pasta temporária deste.
+        subprocess.Popen([atual], env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}, close_fds=True)
         return True
     except Exception:
-        return False   # sem internet ou qualquer falha: abre a versão atual
+        return False   # sem internet, pasta sem permissão ou qualquer falha: abre a versão atual
+
+
+def limpar_versao_antiga():
+    if getattr(sys, 'frozen', False):
+        antigo = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), 'Valora.antigo')
+        try:
+            if os.path.exists(antigo):
+                os.remove(antigo)
+        except OSError:
+            pass   # o processo antigo ainda está fechando; apaga na próxima vez
 
 
 def main():
+    limpar_versao_antiga()
     if atualizar_se_preciso():
         return
     os.makedirs(PASTA, exist_ok=True)
