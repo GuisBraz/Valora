@@ -5,7 +5,7 @@ import * as graficos from './graficos.js';
 import { nomeStatus } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.4.3';
+const VERSAO = '2.4.4';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */

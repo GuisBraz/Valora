@@ -134,3 +134,14 @@ test('relatório junta conta, poupança e cartão do mesmo banco, com subtotal',
   assert.equal(todos.destaques.length, 2);
   assert.equal(todos.linhas[todos.destaques[0]][6], 105);
 });
+
+test('planilha no formato pedido: R$, data dd/mm/aaaa e VALOR TOTAL ao lado', async () => {
+  const store = await import('../web/js/store.js');
+  const csv = store.paraCSV({ colunas: ['Data', 'Descrição', 'Valor'], linhas: [['2026-11-04', 'LOJA', -54.6], ['2026-11-05', 'OUTRA', -2922.16]], numericas: [2], lado: [['VALOR TOTAL:', -2976.76], ['FATURA:', 'novembro'], ['CARTÃO:', 'Cartão X']] });
+  const l = csv.replace('﻿', '').split('\r\n');
+  assert.equal(l[0], '"Data";"Descrição";"Valor";"";"";""');
+  assert.equal(l[1], '"04/11/2026";"LOJA";"-R$ 54,60";"";"VALOR TOTAL:";"-R$ 2.976,76"');
+  assert.equal(l[2], '"05/11/2026";"OUTRA";"-R$ 2.922,16";"";"FATURA:";"novembro"');
+  assert.equal(l[3], '"";"";"";"";"CARTÃO:";"Cartão X"');
+  assert.equal(store.moedaPlanilha(1234567.8), 'R$ 1.234.567,80');
+});

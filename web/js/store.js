@@ -849,8 +849,6 @@ export function primeiroMes() {
   return datas[0] || mesAtual();
 }
 
-const brl = v => v.toFixed(2).replace('.', ',');
-
 /**
  * Planilha personalizada. de/ate: 'AAAA-MM-DD'. contas: lista (vazia = todas). tipo: todos|entrada|saida.
  * agrupar: detalhado | categoria | mes | conta (fatura por conta e mês).
@@ -931,10 +929,33 @@ export function relatorio({ de, ate, bancos = [], tipo = 'todos', agrupar = 'det
   return { colunas: ['Banco', 'Data', 'Tipo', 'Categoria', 'Descrição', 'Conta', 'Valor'], linhas, numericas: [6], total, destaques, lancamentos: ordenados.length, fatura: fat };
 }
 
-/** CSV para Excel/Planilhas (separador ";", vírgula decimal, BOM para acentos). */
-export function paraCSV({ colunas, linhas, numericas = [] }) {
-  const cel = (v, i) => `"${String(numericas.includes(i) && typeof v === 'number' ? brl(v) : v).replace(/"/g, '""')}"`;
-  return '﻿' + [colunas, ...linhas].map((l, li) => l.map((v, i) => (li === 0 ? cel(v, -1) : cel(v, i))).join(';')).join('\r\n');
+/** Valor no formato do Excel brasileiro: -R$ 1.234,56 */
+export const moedaPlanilha = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, '#').replace('.', ',').replace(/#/g, '.');
+const dataPlanilha = v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('/') : v);
+
+/**
+ * CSV para Excel/Planilhas (separador ";", BOM para acentos). Valores em R$, datas dd/mm/aaaa.
+ * lado: pares [rótulo, valor] mostrados à direita da tabela, a partir da 1ª linha de dados (ex.: VALOR TOTAL).
+ */
+export function paraCSV({ colunas, linhas, numericas = [], lado = [] }) {
+  const cel = (v, i) => {
+    const txt = typeof v === 'number' && numericas.includes(i) ? moedaPlanilha(v) : dataPlanilha(String(v ?? ''));
+    return `"${txt.replace(/"/g, '""')}"`;
+  };
+  const fmtLado = par => (typeof par[1] === 'number' ? moedaPlanilha(par[1]) : String(par[1]));
+  const linhasTxt = [colunas, ...linhas].map((l, li) => {
+    const base = l.map((v, i) => (li === 0 ? `"${String(v).replace(/"/g, '""')}"` : cel(v, i)));
+    if (lado.length) {
+      const par = li > 0 ? lado[li - 1] : null;
+      base.push('""', par ? `"${String(par[0]).replace(/"/g, '""')}"` : '""', par ? `"${fmtLado(par).replace(/"/g, '""')}"` : '""');
+    }
+    return base.join(';');
+  });
+  // se houver mais pares do que linhas, continuam embaixo
+  for (let k = linhas.length; k < lado.length; k++) {
+    linhasTxt.push([...colunas.map(() => '""'), '""', `"${String(lado[k][0])}"`, `"${fmtLado(lado[k])}"`].join(';'));
+  }
+  return '﻿' + linhasTxt.join('\r\n');
 }
 
 // ---------- dados de exemplo ----------
