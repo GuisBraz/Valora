@@ -140,13 +140,33 @@ async function gerarConvite() {
   const codigo = base32(tudo).match(/.{1,4}/g)!.join('-');
   return { codigo, id: base32(id) };
 }
-async function conviteValido(codigo: string) {
-  if (CONVITES.has(codigo)) return true;
+/** Devolve o id do convite se o código for válido (assinado ou fixo); senão null. */
+async function idDoConvite(codigo: string): Promise<string | null> {
+  if (CONVITES.has(codigo)) return 'fixo:' + codigo;
   const bytes = deBase32(codigo.toUpperCase().replace(/[^A-Z0-9]/g, ''));
-  if (!bytes || bytes.length !== 12) return false;
+  if (!bytes || bytes.length !== 12) return null;
   const id = bytes.slice(0, 5), mac = await hmacConvite(id);
   let dif = 0; for (let i = 0; i < 7; i++) dif |= mac[i] ^ bytes[5 + i];
-  return dif === 0 && !REVOGADOS.has(base32(id));
+  return dif === 0 && !REVOGADOS.has(base32(id)) ? base32(id) : null;
+}
+
+/**
+ * Cada convite vale para uma conta só: a primeira que usar fica com ele (tabela convites_uso, gravada com o
+ * login da própria pessoa). Link repassado para outra conta é recusado.
+ */
+const conviteDe = new Map<string, string>(); // uid → id (enquanto a função estiver "quente")
+async function prenderConvite(req: Request, uid: string, id: string): Promise<'ok' | 'de-outro' | 'sem-tabela'> {
+  if (conviteDe.get(uid) === id) return 'ok';
+  const rest = `${Deno.env.get('SUPABASE_URL')}/rest/v1/convites_uso`;
+  const h = { Authorization: req.headers.get('authorization') || '', apikey: Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey') || '' };
+  const meu = await fetch(`${rest}?select=convite_id&convite_id=eq.${encodeURIComponent(id)}`, { headers: h });
+  if (!meu.ok) return 'sem-tabela';
+  if ((await meu.json()).length) { conviteDe.set(uid, id); return 'ok'; }
+  const novo = await fetch(rest, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ convite_id: id, user_id: uid }) });
+  if (novo.status === 409) return 'de-outro';
+  if (!novo.ok) return 'sem-tabela';
+  conviteDe.set(uid, id);
+  return 'ok';
 }
 
 type Quem = { uid: string; dono: boolean; opaco: string; cred: Credencial };
@@ -239,8 +259,12 @@ Deno.serve(async req => {
     if (!dono) return resposta(origem, 403, { erro: 'Só o dono do Valora gera convites.', codigo: 'NAO_LIBERADO' });
     return resposta(origem, 200, await gerarConvite());
   }
-  if (!dono && !(convite && await conviteValido(convite))) {
-    return resposta(origem, 403, { erro: convite ? 'Código de convite inválido.' : 'Falta o código de convite.', codigo: 'NAO_LIBERADO' });
+  if (!dono) {
+    const id = convite ? await idDoConvite(convite) : null;
+    if (!id) return resposta(origem, 403, { erro: convite ? 'Código de convite inválido.' : 'Falta o código de convite.', codigo: 'NAO_LIBERADO' });
+    const preso = await prenderConvite(req, uid, id);
+    if (preso === 'de-outro') return resposta(origem, 403, { erro: 'Este convite já foi usado por outra conta. Peça um convite só seu.', codigo: 'NAO_LIBERADO' });
+    if (preso === 'sem-tabela') return resposta(origem, 500, { erro: 'Falta rodar a migração 0003_convites.sql no Supabase.' });
   }
   if (PAUSA === 'tudo') return resposta(origem, 503, { erro: 'Open Finance em pausa pelo administrador. Seus dados continuam salvos.', codigo: 'PAUSADO' });
 

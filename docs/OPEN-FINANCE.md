@@ -60,6 +60,12 @@ Uso pessoal, sem fins comerciais, para poucas pessoas próximas.
 1. No Valora, **Configurações → Open Finance → Convidar pessoas → + Convidar**. Dê um nome (só para você) e toque em **Gerar convite**.
 2. Toque em **Compartilhar** (celular) ou **Copiar mensagem** e mande para a pessoa. O link abre direto em **Criar conta**, com o convite junto.
 
+Uma vez: rode `supabase/migrations/0003_convites.sql` no SQL Editor do Supabase.
+
+Regras:
+- **Só você gera convites.** O intermediário recusa `gerar-convite` de quem não está em `VALORA_USUARIOS`, e o cartão nem aparece para convidados.
+- **Cada convite vale para uma conta só.** A primeira conta que usar fica com ele (tabela `convites_uso`); se o link for repassado, a outra conta recebe "Este convite já foi usado por outra conta".
+
 O código é assinado pelo intermediário (HMAC), então nada novo é gravado no servidor e você não precisa mexer no Supabase para convidar. O cartão só aparece para quem está em `VALORA_USUARIOS`.
 
 - Tirar o acesso de alguém: toque em ✕ no convite e acrescente o id mostrado ao segredo `VALORA_CONVITES_REVOGADOS`.
