@@ -57,9 +57,14 @@ Jeito manual (se a janela não oferecer o Meu Pluggy): **Colar o Item ID** no ro
 
 Uso pessoal, sem fins comerciais, para poucas pessoas próximas.
 
-1. Rode `python scripts/convite.py`. Ele mostra um código e o link `https://valora-gb.web.app/?convite=CÓDIGO`.
-2. No Supabase, **Edge Functions → Secrets**, acrescente o código em `VALORA_CONVITES` (vários separados por vírgula).
-3. Mande o link para a pessoa. Ele abre direto em **Criar conta**; depois ela vai em **Open Finance → Conectar meus bancos**.
+1. No Valora, **Configurações → Open Finance → Convidar pessoas → + Convidar**. Dê um nome (só para você) e toque em **Gerar convite**.
+2. Toque em **Compartilhar** (celular) ou **Copiar mensagem** e mande para a pessoa. O link abre direto em **Criar conta**, com o convite junto.
+
+O código é assinado pelo intermediário (HMAC), então nada novo é gravado no servidor e você não precisa mexer no Supabase para convidar. O cartão só aparece para quem está em `VALORA_USUARIOS`.
+
+- Tirar o acesso de alguém: toque em ✕ no convite e acrescente o id mostrado ao segredo `VALORA_CONVITES_REVOGADOS`.
+- Anular todos de uma vez: crie ou troque o segredo `VALORA_CHAVE_CONVITES` (por padrão a assinatura usa a chave da Pluggy, então trocar a chave da Pluggy também anula todos).
+- Código fixo, sem o app: `python scripts/convite.py` e acrescente em `VALORA_CONVITES`.
 
 O que a pessoa faz: cria a conta no Valora, cria a conta no Meu Pluggy e autoriza os bancos, e toca em **Conectar com o Meu Pluggy**.
 

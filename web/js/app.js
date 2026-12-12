@@ -481,6 +481,12 @@ async function chamarOF(corpo, tipo = 'compartilhada') {
   }
 }
 
+/** Descobre uma vez se esta conta é a dona (mostra "Convidar pessoas"). Silencioso: sem conexões, nem pergunta. */
+async function descobrirPapel(s) {
+  if (of().papel || !store.conexoes().length) return;
+  try { const st = await chamarOF({ acao: 'status' }); if (sessao === s && st.papel) salvarOF({ papel: st.papel }); } catch { /* tenta de novo na próxima vez */ }
+}
+
 /** Convite vindo do link (?convite=…): guardado até a pessoa entrar, depois vai cifrado nas configurações. */
 function adotarConviteDoLink() {
   const c = localStorage.getItem('valora:convite');
@@ -614,6 +620,50 @@ async function salvarChavePropria(el) {
     salvarOF({ propria, usarPropria: !!f.usar, pausa });
     fecharFolha(); aviso('Chave da Pluggy salva');
   } catch (e) { aviso(e.message); el.disabled = false; el.textContent = 'Testar e salvar'; }
+}
+
+// ---------- Convites (só o dono): o intermediário assina o código; a lista fica cifrada nas suas configurações ----------
+const linkConvite = c => `${location.origin}/?convite=${encodeURIComponent(c.codigo)}`;
+const mensagemConvite = c => `Oi${c.nome ? ', ' + c.nome : ''}! Te convidei para o Valora, um app de controle financeiro que lê os bancos pelo Open Finance. Crie sua conta por este link: ${linkConvite(c)}`;
+function formConvite() {
+  abrirFolha(`<h3>Convidar pessoa</h3>
+    <p class="nota">Gere um convite e mande o link. A pessoa cria a própria conta e conecta os próprios bancos.</p>
+    <label class="campo"><span>Nome (só para você lembrar)</span><input name="nome" maxlength="40" placeholder="Ex.: Ana"></label>
+    <button class="botao largo" data-acao="gerar-convite">Gerar convite</button>`);
+}
+async function gerarConvite(el) {
+  const nome = (lerForm(folhaCorpo).nome || '').trim();
+  el.disabled = true; el.textContent = 'Gerando…';
+  try {
+    const r = await chamarOF({ acao: 'gerar-convite' });
+    const c = { id: r.id, codigo: r.codigo, nome, criadoEm: new Date().toISOString() };
+    salvarOF({ convites: [...(of().convites || []), c] });
+    enviarConvite(c);
+  } catch (e) { aviso(e.message); el.disabled = false; el.textContent = 'Gerar convite'; }
+}
+function enviarConvite(c) {
+  const podeCompartilhar = !!navigator.share;
+  abrirFolha(`<h3>Convite${c.nome ? ' para ' + esc(c.nome) : ''}</h3>
+    <p class="nota">Mande este link. Ao abrir, a pessoa cai direto em <b>Criar conta</b> e o convite já vai junto.</p>
+    <div class="convite-link mono">${esc(linkConvite(c))}</div>
+    <div class="botoes">
+      ${podeCompartilhar ? `<button class="botao" data-acao="compartilhar-convite" data-id="${esc(c.id)}" style="flex:1">Compartilhar</button>` : ''}
+      <button class="botao ${podeCompartilhar ? 'sec' : ''}" data-acao="copiar-convite" data-id="${esc(c.id)}" style="flex:1">Copiar mensagem</button>
+    </div>
+    <p class="nota">Código, se a pessoa precisar digitar: <b class="mono">${esc(c.codigo)}</b></p>`);
+}
+const conviteDe = el => (of().convites || []).find(c => c.id === el.dataset.id);
+function revogarConvite(el) {
+  const c = conviteDe(el); if (!c) return;
+  if (!confirm(`Tirar o acesso${c.nome ? ' de ' + c.nome : ''}? Os dados da pessoa continuam com ela; só o Open Finance para.`)) return;
+  salvarOF({ convites: (of().convites || []).filter(x => x.id !== c.id) });
+  abrirFolha(`<h3>Falta um passo no Supabase</h3>
+    <p class="nota">Por segurança, o Valora não grava convites no servidor. Para anular de vez, no Supabase em <b>Edge Functions → Secrets</b>, acrescente este id ao segredo <b>VALORA_CONVITES_REVOGADOS</b> (vários separados por vírgula):</p>
+    <div class="convite-link mono">${esc(c.id)}</div>
+    <button class="botao largo" data-acao="copiar-texto" data-texto="${esc(c.id)}">Copiar id</button>`);
+}
+async function copiar(texto, msg = 'Copiado') {
+  try { await navigator.clipboard.writeText(texto); aviso(msg); } catch { prompt('Copie:', texto); }
 }
 
 /** Aviso de pausa (Início e Open Finance): o que houve e o que dá para fazer. */
@@ -787,6 +837,13 @@ const acoes = {
   },
   'voltar-chave-valora': () => { salvarOF({ usarPropria: false }); fecharFolha(); abrirAssistente(); },
   'ver-pausa': verPausa,
+  'novo-convite': formConvite,
+  'gerar-convite': gerarConvite,
+  'enviar-convite': el => { const c = conviteDe(el); if (c) enviarConvite(c); },
+  'copiar-convite': el => { const c = conviteDe(el); if (c) copiar(mensagemConvite(c), 'Mensagem copiada'); },
+  'compartilhar-convite': el => { const c = conviteDe(el); if (c) navigator.share({ title: 'Valora', text: mensagemConvite(c) }).catch(() => {}); },
+  'revogar-convite': revogarConvite,
+  'copiar-texto': el => copiar(el.dataset.texto),
   'tentar-of': async el => {
     el.disabled = true; el.textContent = 'Tentando…';
     const p = openfinance.pausaGeral(of(), store.conexoes());
@@ -1062,6 +1119,6 @@ export function mostrarApp(s, { sair }) {
   store.migrar();
   adotarConviteDoLink();
   render();
-  setTimeout(() => { if (sessao === s && s.aberta) { buscarAoAbrir(); ligarBuscaAutomatica(s); } }, 1500);
+  setTimeout(() => { if (sessao === s && s.aberta) { buscarAoAbrir(); ligarBuscaAutomatica(s); descobrirPapel(s); } }, 1500);
 }
 export { fecharFolha };

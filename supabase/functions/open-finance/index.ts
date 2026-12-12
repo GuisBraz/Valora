@@ -7,7 +7,10 @@
 // Segredos (definidos pelo dono no Supabase, nunca no código):
 //   PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET  — do "Development Application" da Pluggy (MeuPluggy)
 //   VALORA_USUARIOS                          — ids (uuid) dos donos (você); vírgula separa
-//   VALORA_CONVITES (opcional)               — códigos de convite para outras pessoas; vírgula separa
+//   VALORA_CONVITES (opcional)               — códigos de convite fixos; vírgula separa
+//   VALORA_CONVITES_REVOGADOS (opcional)     — ids de convites gerados no app que não valem mais; vírgula separa
+//   VALORA_CHAVE_CONVITES (opcional)         — chave que assina os convites gerados no app (padrão: derivada da
+//                                              chave da Pluggy; trocar qualquer uma das duas anula todos)
 //   OPEN_FINANCE_PAUSA (opcional)            — freio de emergência: "convidados" (só convidados param de usar a
 //                                              chave compartilhada) ou "tudo" (ninguém usa nada). Vazio = normal.
 //   VALORA_ORIGENS (opcional)                — sites que podem chamar; padrão: o site publicado e o localhost
@@ -22,6 +25,7 @@ const ORIGENS = (Deno.env.get('VALORA_ORIGENS') || 'https://valora-gb.web.app,ht
 const lista = (nome: string) => new Set((Deno.env.get(nome) || '').split(',').map(s => s.trim()).filter(Boolean));
 const USUARIOS = lista('VALORA_USUARIOS');
 const CONVITES = lista('VALORA_CONVITES');
+const REVOGADOS = new Set([...lista('VALORA_CONVITES_REVOGADOS')].map(s => s.toUpperCase()));
 const PAUSA = (Deno.env.get('OPEN_FINANCE_PAUSA') || '').trim().toLowerCase(); // '', 'convidados' ou 'tudo'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -106,6 +110,43 @@ async function pluggy(cred: Credencial, caminho: string, init: RequestInit = {})
 async function idOpaco(uid: string) {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('valora:pluggy:' + uid)));
   return Array.from(h.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- Convites gerados no app (assinados; nada é gravado no servidor) ----------
+// código = id (5 bytes aleatórios) + assinatura HMAC-SHA256 do id (7 bytes), em base32: 5 grupos de 4.
+const B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function base32(bytes: Uint8Array) {
+  let bits = 0, valor = 0, out = '';
+  for (const b of bytes) { valor = (valor << 8) | b; bits += 8; while (bits >= 5) { out += B32[(valor >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits > 0) out += B32[(valor << (5 - bits)) & 31];
+  return out;
+}
+function deBase32(txt: string) {
+  const out: number[] = []; let bits = 0, valor = 0;
+  for (const ch of txt) { const i = B32.indexOf(ch); if (i < 0) return null; valor = (valor << 5) | i; bits += 5; if (bits >= 8) { out.push((valor >>> (bits - 8)) & 255); bits -= 8; } }
+  return new Uint8Array(out);
+}
+let chaveHmac: CryptoKey | null = null;
+async function hmacConvite(id: Uint8Array) {
+  if (!chaveHmac) {
+    const base = Deno.env.get('VALORA_CHAVE_CONVITES') || 'valora:convites:' + (Deno.env.get('PLUGGY_CLIENT_SECRET') || '');
+    chaveHmac = await crypto.subtle.importKey('raw', new TextEncoder().encode(base), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  }
+  return new Uint8Array(await crypto.subtle.sign('HMAC', chaveHmac, id)).slice(0, 7);
+}
+async function gerarConvite() {
+  const id = crypto.getRandomValues(new Uint8Array(5));
+  const tudo = new Uint8Array([...id, ...await hmacConvite(id)]);
+  const codigo = base32(tudo).match(/.{1,4}/g)!.join('-');
+  return { codigo, id: base32(id) };
+}
+async function conviteValido(codigo: string) {
+  if (CONVITES.has(codigo)) return true;
+  const bytes = deBase32(codigo.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+  if (!bytes || bytes.length !== 12) return false;
+  const id = bytes.slice(0, 5), mac = await hmacConvite(id);
+  let dif = 0; for (let i = 0; i < 7; i++) dif |= mac[i] ^ bytes[5 + i];
+  return dif === 0 && !REVOGADOS.has(base32(id));
 }
 
 type Quem = { uid: string; dono: boolean; opaco: string; cred: Credencial };
@@ -194,7 +235,11 @@ Deno.serve(async req => {
   // quem pode usar: o dono (VALORA_USUARIOS) ou quem tem um convite válido
   const dono = USUARIOS.has(uid);
   const convite = texto(corpo.convite, 60);
-  if (!dono && !(convite && CONVITES.has(convite))) {
+  if (acao === 'gerar-convite') {
+    if (!dono) return resposta(origem, 403, { erro: 'Só o dono do Valora gera convites.', codigo: 'NAO_LIBERADO' });
+    return resposta(origem, 200, await gerarConvite());
+  }
+  if (!dono && !(convite && await conviteValido(convite))) {
     return resposta(origem, 403, { erro: convite ? 'Código de convite inválido.' : 'Falta o código de convite.', codigo: 'NAO_LIBERADO' });
   }
   if (PAUSA === 'tudo') return resposta(origem, 503, { erro: 'Open Finance em pausa pelo administrador. Seus dados continuam salvos.', codigo: 'PAUSADO' });

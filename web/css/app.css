@@ -791,3 +791,9 @@ div.fora-resumos { padding: 10px 12px; border-radius: 10px; background: var(--bg
 .convite-ok { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--verde) 10%, transparent); }
 /* janela da Pluggy acima da folha do Valora */
 body.has-modal-visible .folha { z-index: 10; }
+
+.convites { display: grid; gap: 4px; margin-top: 8px; }
+.convite-linha { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--linha); }
+.convite-linha .item-meio { flex: 1; min-width: 0; }
+.convite-linha .mono, .convite-link.mono { font-family: var(--f-mono); }
+.convite-link { margin: 10px 0 12px; padding: 12px; border-radius: 10px; background: color-mix(in srgb, var(--sub) 10%, transparent); font-size: 13px; word-break: break-all; user-select: all; }

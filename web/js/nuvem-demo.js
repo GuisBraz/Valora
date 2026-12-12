@@ -38,6 +38,7 @@ export function criarNuvemDemo() {
       if (falha) throw Object.assign(new Error(`Simulação: ${falha}`), { codigo: falha });
       if (acao === 'status') return { liberado: true, papel: 'dono', chave: chave ? 'propria' : 'compartilhada' };
       if (acao === 'token') return { accessToken: 'demo' };
+      if (acao === 'gerar-convite') { const c = Array.from({ length: 5 }, () => Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')); return { codigo: c.join('-'), id: c.join('').slice(0, 8) }; }
       if (acao === 'desconectar') return { ok: true };
       const conexao = { itemId, banco: 'Banco Demonstração', status: 'UPDATED', atualizadoEm: new Date().toISOString(), erro: null };
       if (acao === 'conexao') return conexao;

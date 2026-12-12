@@ -579,6 +579,7 @@ export function bancos(estado) {
       </div>`}
     ${chaveLinha()}
   </section>
+  ${cartaoConvites()}
 
   <section class="cartao">
     <div class="cartao-topo"><h2>Contas vistas nos lançamentos</h2><small class="sub">${esc(nomeMes(estado.mes))}</small></div>
@@ -645,6 +646,23 @@ const haQuanto = iso => {
   const d = Math.round(h / 24);
   return `há ${d} ${d === 1 ? 'dia' : 'dias'}`;
 };
+
+/** Só para o dono: convidar poucas pessoas próximas (cada uma com a própria conta e os próprios bancos). */
+function cartaoConvites() {
+  const of = store.dados().config.openFinance || {};
+  if (of.papel !== 'dono') return '';
+  const lista = of.convites || [];
+  return `<section class="cartao">
+    <div class="cartao-topo"><h2>Convidar pessoas</h2><button class="botao peq" data-acao="novo-convite">+ Convidar</button></div>
+    <p class="nota">Para poucas pessoas próximas. Cada uma cria a própria conta e conecta os próprios bancos; ninguém vê os dados de ninguém, nem você.</p>
+    ${lista.length ? `<div class="convites">${lista.map(c => `<div class="convite-linha">
+      <span class="item-icone" style="background:var(--marinho-2)">${esc(iniciais(c.nome || '?'))}</span>
+      <span class="item-meio"><span class="item-desc">${esc(c.nome || 'Convite')}</span><span class="item-sub">criado em ${esc(new Date(c.criadoEm).toLocaleDateString('pt-BR'))} · <span class="mono">${esc(c.codigo)}</span></span></span>
+      <span class="botoes"><button class="botao sec peq" data-acao="enviar-convite" data-id="${esc(c.id)}">Enviar</button>
+      <button class="botao sec peq" data-acao="revogar-convite" data-id="${esc(c.id)}" title="Tirar o acesso">✕</button></span>
+    </div>`).join('')}</div>` : ''}
+  </section>`;
+}
 
 /** Linha discreta: qual chave da Pluggy as conexões novas usam. */
 function chaveLinha() {
