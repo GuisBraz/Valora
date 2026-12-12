@@ -768,3 +768,26 @@ div.fora-resumos { padding: 10px 12px; border-radius: 10px; background: var(--bg
   background: var(--cartao); color: var(--texto); border: 1px solid var(--ouro); box-shadow: var(--sombra-folha); font-size: 14px; }
 .aviso-app span { flex: 1; }
 .aviso-app .botao { text-decoration: none; white-space: nowrap; }
+
+/* ---------- Open Finance: assistente de conexão, pausa e convite (2.12) ---------- */
+.assistente h3 { margin-bottom: 6px; }
+.as-etapa { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 10px; }
+.as-etapa span { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--sub); }
+.as-etapa b { font-size: 17px; }
+.assistente .botao.largo { margin-top: 10px; display: flex; justify-content: center; text-decoration: none; }
+.as-rodape { margin: 16px 0 0; font-size: 13px; color: var(--sub); text-align: center; }
+.as-rodape a { color: var(--sub); text-decoration: underline; text-underline-offset: 2px; }
+.as-rodape a:hover { color: var(--primaria); }
+.as-erro { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; background: color-mix(in srgb, var(--vermelho) 10%, transparent); color: var(--vermelho); }
+.as-ok { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; margin: 8px 0 12px; }
+.as-ok span { grid-row: span 2; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: color-mix(in srgb, var(--verde) 14%, transparent); color: var(--verde); }
+.as-ok small { color: var(--sub); font-size: 13px; }
+.as-lista { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
+.faixa-pausa { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 18px; padding: 10px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--cartao); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.faixa-pausa > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; font-size: 14px; }
+.faixa-pausa small { color: var(--sub); font-size: 12.5px; }
+.faixa-pausa:hover b { color: var(--primaria); }
+.fp-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: color-mix(in srgb, var(--sub) 16%, transparent); color: var(--sub); }
+.convite-ok { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--verde) 10%, transparent); }
+/* janela da Pluggy acima da folha do Valora */
+body.has-modal-visible .folha { z-index: 10; }

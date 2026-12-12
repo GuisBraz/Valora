@@ -2,10 +2,10 @@
 import * as store from './store.js';
 import { brl, esc, nomeMes, mesCurto, dataCurta, diaLongo, nomeCat, iniciais, pct, variacao, corTema } from './util.js';
 import * as graficos from './graficos.js';
-import { nomeStatus, proximaLeitura, proximaBuscaGeral } from './openfinance.js';
+import { nomeStatus, proximaLeitura, proximaBuscaGeral, pausaGeral, textoPausa } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.11';
+const VERSAO = '2.12';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -111,6 +111,7 @@ export function inicio(estado) {
   ${saudacao()}
   ${avisoExemplo()}
   ${temReserva ? '' : avisoSugeridas()}
+  ${faixaPausa()}
   ${faixaBancos(estado)}
   <div class="kpis">
     <section class="kpi destaque">
@@ -544,6 +545,16 @@ function avisoSugeridas() {
     <button class="botao" data-acao="usar-sugeridas">Incluir categorias sugeridas</button></div>`;
 }
 
+/** Faixa discreta quando o Open Finance está em pausa (a Pluggy recusou, o administrador pausou ou pediu tempo). */
+function faixaPausa() {
+  const of = store.dados().config.openFinance || {};
+  const p = pausaGeral(of, store.conexoes());
+  if (!p) return '';
+  const t = textoPausa(p.codigo, of.papel);
+  return `<button class="faixa-pausa" data-acao="ver-pausa"><span class="fp-ic" aria-hidden="true">‖</span>
+    <span><b>${esc(t.titulo)}</b><small>Seus dados estão salvos · toque para ver o que fazer</small></span><span class="fb-seta">›</span></button>`;
+}
+
 // ---------- Open Finance (bancos e boletos) · aba de Configurações ----------
 export function bancos(estado) {
   const itens = store.boletosDoMes(estado.mes);
@@ -559,16 +570,14 @@ export function bancos(estado) {
   <section class="cartao">
     <div class="cartao-topo"><h2>Bancos conectados</h2>
       <span class="botoes">${cx.length ? `<button class="botao sec peq" data-acao="buscar-todos" ${estado.buscando.size ? 'disabled' : ''}>↻ Buscar todos</button>` : ''}<button class="botao peq" data-acao="conectar-banco">+ Conectar banco</button></span></div>
+    ${faixaPausa()}
     ${cx.length ? `<div class="conexoes">${cx.map(c => linhaConexao(c, estado)).join('')}</div>
       <p class="nota">O MeuPluggy lê cada banco uma vez a cada 24 horas, sempre por volta do mesmo horário (isso não dá para mudar). O Valora busca sozinho uns 15 minutos depois dessa leitura, se estiver aberto; se não estiver, busca quando você abrir. O botão “Buscar” traz na hora o que o MeuPluggy já leu. Os lançamentos chegam, passam pelas suas regras e são cifrados antes de ir para a nuvem.</p>`
     : `<div class="passos-of">
-        <p class="nota">O Valora lê seus bancos pelo <b>Open Finance</b> usando o <b>MeuPluggy</b> (grátis para uso pessoal). Sem IA: os lançamentos chegam e passam pelas suas regras de categoria.</p>
-        <ol>
-          <li>Crie sua conta em <b>meu.pluggy.ai</b> e autorize seus bancos (o consentimento é feito no app do próprio banco).</li>
-          <li>No painel da Pluggy, conecte o <b>MeuPluggy</b> e copie o <b>Item ID</b> de cada banco.</li>
-          <li>Aqui, clique em <b>+ Conectar banco</b> e cole o Item ID. O passo a passo completo está em <i>docs/OPEN-FINANCE.md</i> no GitHub.</li>
-        </ol>
+        <p class="nota">O Valora lê seus bancos pelo <b>Open Finance</b>, usando o <b>Meu Pluggy</b> (grátis). Sem IA: os lançamentos chegam e passam pelas suas regras de categoria.</p>
+        <button class="botao largo" data-acao="conectar-banco">Conectar meus bancos</button>
       </div>`}
+    ${chaveLinha()}
   </section>
 
   <section class="cartao">
@@ -636,6 +645,13 @@ const haQuanto = iso => {
   const d = Math.round(h / 24);
   return `há ${d} ${d === 1 ? 'dia' : 'dias'}`;
 };
+
+/** Linha discreta: qual chave da Pluggy as conexões novas usam. */
+function chaveLinha() {
+  const of = store.dados().config.openFinance || {};
+  const propria = of.usarPropria && of.propria?.clientId;
+  return `<p class="as-rodape">Chave da Pluggy: ${propria ? 'a sua' : 'do Valora'} · <a href="#" data-acao="chave-propria">${propria ? 'alterar' : 'usar a minha'}</a></p>`;
+}
 
 function linhaConexao(c, estado) {
   const buscando = estado.buscando.has(c.id);

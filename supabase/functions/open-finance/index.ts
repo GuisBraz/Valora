@@ -6,14 +6,23 @@
 //
 // Segredos (definidos pelo dono no Supabase, nunca no código):
 //   PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET  — do "Development Application" da Pluggy (MeuPluggy)
-//   VALORA_USUARIOS                          — ids (uuid) dos usuários do Valora que podem usar; vírgula separa
+//   VALORA_USUARIOS                          — ids (uuid) dos donos (você); vírgula separa
+//   VALORA_CONVITES (opcional)               — códigos de convite para outras pessoas; vírgula separa
+//   OPEN_FINANCE_PAUSA (opcional)            — freio de emergência: "convidados" (só convidados param de usar a
+//                                              chave compartilhada) ou "tudo" (ninguém usa nada). Vazio = normal.
 //   VALORA_ORIGENS (opcional)                — sites que podem chamar; padrão: o site publicado e o localhost
+//
+// Chave própria: quem quiser pode mandar a própria chave da Pluggy (guardada cifrada no Valora dele).
+// Ela só é usada naquele pedido e nunca é gravada nem registrada aqui.
 // SUPABASE_URL e SUPABASE_ANON_KEY já vêm prontos no ambiente das funções.
 
 const PLUGGY = 'https://api.pluggy.ai';
 const ORIGENS = (Deno.env.get('VALORA_ORIGENS') || 'https://valora-gb.web.app,https://valora-gb.firebaseapp.com,http://localhost:5220')
   .split(',').map(s => s.trim()).filter(Boolean);
-const USUARIOS = new Set((Deno.env.get('VALORA_USUARIOS') || '').split(',').map(s => s.trim()).filter(Boolean));
+const lista = (nome: string) => new Set((Deno.env.get(nome) || '').split(',').map(s => s.trim()).filter(Boolean));
+const USUARIOS = lista('VALORA_USUARIOS');
+const CONVITES = lista('VALORA_CONVITES');
+const PAUSA = (Deno.env.get('OPEN_FINANCE_PAUSA') || '').trim().toLowerCase(); // '', 'convidados' ou 'tudo'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -45,33 +54,74 @@ async function usuarioDoPedido(req: Request): Promise<string | null> {
   return typeof u?.id === 'string' ? u.id : null;
 }
 
-// Chave de acesso da Pluggy (vale ~2h); reaproveitada enquanto a função estiver "quente".
-let chave: { valor: string; ate: number } | null = null;
-async function chavePluggy(): Promise<string> {
-  if (chave && chave.ate > Date.now()) return chave.valor;
+/** Erro com um código que o Valora entende (para pausar sozinho quando a Pluggy reclamar). */
+class ErroOF extends Error {
+  constructor(msg: string, public codigo: string, public status = 502) { super(msg); }
+}
+
+type Credencial = { clientId: string; clientSecret: string; propria: boolean };
+// Chave de acesso da Pluggy (vale ~2h); reaproveitada enquanto a função estiver "quente", uma por credencial.
+const chaves = new Map<string, { valor: string; ate: number }>();
+async function chavePluggy(cred: Credencial): Promise<string> {
+  const guardada = chaves.get(cred.clientId);
+  if (guardada && guardada.ate > Date.now()) return guardada.valor;
   const r = await fetch(`${PLUGGY}/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ clientId: Deno.env.get('PLUGGY_CLIENT_ID'), clientSecret: Deno.env.get('PLUGGY_CLIENT_SECRET') }),
+    body: JSON.stringify({ clientId: cred.clientId, clientSecret: cred.clientSecret }),
   });
-  if (!r.ok) throw new Error(`Pluggy recusou as credenciais (${r.status}). Confira PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET.`);
+  if (r.status === 401 || r.status === 403) {
+    throw cred.propria
+      ? new ErroOF('A Pluggy recusou a sua chave. Confira o Client ID e o Client Secret.', 'CHAVE_PROPRIA_RECUSADA', 503)
+      : new ErroOF('A Pluggy recusou a chave do Valora. O Open Finance foi pausado para proteger seus dados.', 'PLUGGY_BLOQUEOU', 503);
+  }
+  if (r.status === 429) throw new ErroOF('A Pluggy pediu para esperar um pouco.', 'LIMITE', 503);
+  if (!r.ok) throw new ErroOF(`A Pluggy não respondeu (${r.status}). Tente mais tarde.`, 'PLUGGY_FORA', 502);
   const { apiKey } = await r.json();
-  chave = { valor: apiKey, ate: Date.now() + 90 * 60 * 1000 };
+  if (chaves.size > 50) chaves.clear();
+  chaves.set(cred.clientId, { valor: apiKey, ate: Date.now() + 90 * 60 * 1000 });
   return apiKey;
 }
-async function pluggy(caminho: string) {
-  const r = await fetch(`${PLUGGY}${caminho}`, { headers: { 'X-API-KEY': await chavePluggy() } });
-  if (r.status === 404) throw new Error('Conexão não encontrada na Pluggy. Confira o identificador.');
+async function pluggy(cred: Credencial, caminho: string, init: RequestInit = {}) {
+  const r = await fetch(`${PLUGGY}${caminho}`, {
+    ...init,
+    headers: { 'X-API-KEY': await chavePluggy(cred), ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+  });
+  if (r.status === 404) throw new ErroOF('Conexão não encontrada na Pluggy. Conecte o banco de novo.', 'NAO_ENCONTRADA', 404);
+  if (r.status === 401 || r.status === 403) {
+    chaves.delete(cred.clientId);
+    throw cred.propria
+      ? new ErroOF('A Pluggy recusou a sua chave para esta conexão.', 'CHAVE_PROPRIA_RECUSADA', 503)
+      : new ErroOF('A Pluggy recusou o acesso. O Open Finance foi pausado para proteger seus dados.', 'PLUGGY_BLOQUEOU', 503);
+  }
+  if (r.status === 429) throw new ErroOF('A Pluggy pediu para esperar um pouco.', 'LIMITE', 503);
   if (!r.ok) {
     const msg = await r.json().then(j => j?.message || j?.code || '').catch(() => '');
-    throw new Error(`Pluggy respondeu ${r.status}${msg ? ': ' + String(msg).slice(0, 160) : ''}.`);
+    throw new ErroOF(`Pluggy respondeu ${r.status}${msg ? ': ' + String(msg).slice(0, 160) : ''}.`, 'PLUGGY_ERRO', 502);
   }
-  return r.json();
+  return r.status === 204 ? {} : r.json();
+}
+
+/** Identificador opaco do usuário na Pluggy (não revela e-mail nem o id do Valora). */
+async function idOpaco(uid: string) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('valora:pluggy:' + uid)));
+  return Array.from(h.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+type Quem = { uid: string; dono: boolean; opaco: string; cred: Credencial };
+
+/** Cada pessoa só lê as próprias conexões. Conexões antigas (sem dono na Pluggy) só para o dono ou chave própria. */
+async function itemDoUsuario(q: Quem, itemId: string) {
+  const it = await pluggy(q.cred, `/items/${itemId}`);
+  const dono = it.clientUserId || null;
+  if (dono ? dono !== q.opaco : !(q.dono || q.cred.propria)) {
+    throw new ErroOF('Esta conexão pertence a outra pessoa.', 'NAO_E_SUA', 403);
+  }
+  return it;
 }
 
 /** Situação da conexão (item) na Pluggy. */
-async function conexao(itemId: string) {
-  const it = await pluggy(`/items/${itemId}`);
+function resumoItem(it: Record<string, any>) {
   return {
     itemId: it.id,
     banco: it.connector?.name || 'Banco',
@@ -80,11 +130,12 @@ async function conexao(itemId: string) {
     erro: it.error?.message || null,
   };
 }
+const conexao = async (q: Quem, itemId: string) => resumoItem(await itemDoUsuario(q, itemId));
 
 /** Contas da conexão e transações desde "de" (todas as páginas). Só os campos que o Valora usa. */
-async function transacoes(itemId: string, de: string) {
-  const info = await conexao(itemId);
-  const { results: contas = [] } = await pluggy(`/accounts?itemId=${itemId}`);
+async function transacoes(q: Quem, itemId: string, de: string) {
+  const info = await conexao(q, itemId);
+  const { results: contas = [] } = await pluggy(q.cred, `/accounts?itemId=${itemId}`);
   const saida = { conexao: info, contas: [] as unknown[], transacoes: [] as unknown[] };
   for (const c of contas) {
     const conta: Record<string, unknown> = { id: c.id, tipo: c.type, subtipo: c.subtype, nome: c.marketingName || c.name, numero: c.number, saldo: c.balance };
@@ -93,7 +144,7 @@ async function transacoes(itemId: string, de: string) {
       conta.credito = { limite: cd.creditLimit ?? null, disponivel: cd.availableCreditLimit ?? null, fechamento: cd.balanceCloseDate || null, vencimento: cd.balanceDueDate || null };
       // faturas fechadas (nem todo banco informa; se falhar, segue sem)
       try {
-        const { results: faturas = [] } = await pluggy(`/bills?accountId=${c.id}`);
+        const { results: faturas = [] } = await pluggy(q.cred, `/bills?accountId=${c.id}`);
         conta.faturas = faturas.slice(-12).map((f: { id: string; dueDate: string; totalAmount: number }) => ({ id: f.id, vencimento: f.dueDate, total: f.totalAmount }));
       } catch { conta.faturas = []; }
     }
@@ -101,7 +152,7 @@ async function transacoes(itemId: string, de: string) {
     // /v2/transactions: paginação por cursor; "next" é a query pronta da próxima página (null = acabou).
     let proxima: string | null = `?accountId=${c.id}&dateFrom=${de}`;
     for (let pagina = 0; proxima && pagina < 40; pagina++) {
-      const r = await pluggy(`/v2/transactions${proxima}`);
+      const r = await pluggy(q.cred, `/v2/transactions${proxima}`);
       proxima = r.next || null;
       for (const t of r.results || []) {
         saida.transacoes.push({
@@ -116,6 +167,17 @@ async function transacoes(itemId: string, de: string) {
   return saida;
 }
 
+/** Token de 30 min para abrir a janela da Pluggy no Valora (sem chave secreta no navegador). */
+async function tokenConnect(q: Quem, itemId?: string) {
+  if (itemId) await itemDoUsuario(q, itemId); // reconectar: só a própria conexão
+  const corpo: Record<string, unknown> = { options: { clientUserId: q.opaco, avoidDuplicates: true } };
+  if (itemId) corpo.itemId = itemId;
+  const { accessToken } = await pluggy(q.cred, '/connect_token', { method: 'POST', body: JSON.stringify(corpo) });
+  return { accessToken };
+}
+
+const texto = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
 Deno.serve(async req => {
   const origem = req.headers.get('origin');
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cabecalhos(origem) });
@@ -123,26 +185,58 @@ Deno.serve(async req => {
   if (origem && !ORIGENS.includes(origem)) return resposta(origem, 403, { erro: 'Origem não permitida.' });
 
   const uid = await usuarioDoPedido(req);
-  if (!uid) return resposta(origem, 401, { erro: 'Entre no Valora de novo.' });
-  if (!USUARIOS.has(uid)) return resposta(origem, 403, { erro: 'Este usuário não está liberado para o Open Finance (VALORA_USUARIOS).' });
-  if (!Deno.env.get('PLUGGY_CLIENT_ID') || !Deno.env.get('PLUGGY_CLIENT_SECRET')) {
-    return resposta(origem, 500, { erro: 'Faltam os segredos da Pluggy no Supabase.' });
-  }
+  if (!uid) return resposta(origem, 401, { erro: 'Entre no Valora de novo.', codigo: 'SESSAO' });
 
-  let corpo: { acao?: string; itemId?: string; de?: string };
+  let corpo: { acao?: string; itemId?: string; de?: string; convite?: string; chave?: { clientId?: string; clientSecret?: string } };
   try { corpo = await req.json(); } catch { return resposta(origem, 400, { erro: 'Pedido inválido.' }); }
   const { acao, itemId, de } = corpo;
-  if (!itemId || !UUID.test(itemId)) return resposta(origem, 400, { erro: 'Identificador da conexão inválido (deve ser um UUID).' });
+
+  // quem pode usar: o dono (VALORA_USUARIOS) ou quem tem um convite válido
+  const dono = USUARIOS.has(uid);
+  const convite = texto(corpo.convite, 60);
+  if (!dono && !(convite && CONVITES.has(convite))) {
+    return resposta(origem, 403, { erro: convite ? 'Código de convite inválido.' : 'Falta o código de convite.', codigo: 'NAO_LIBERADO' });
+  }
+  if (PAUSA === 'tudo') return resposta(origem, 503, { erro: 'Open Finance em pausa pelo administrador. Seus dados continuam salvos.', codigo: 'PAUSADO' });
+
+  const clientId = texto(corpo.chave?.clientId), clientSecret = texto(corpo.chave?.clientSecret);
+  let cred: Credencial;
+  if (clientId || clientSecret) {
+    if (!UUID.test(clientId) || clientSecret.length < 10) return resposta(origem, 400, { erro: 'Chave própria incompleta: confira o Client ID e o Client Secret.', codigo: 'CHAVE_PROPRIA_RECUSADA' });
+    cred = { clientId, clientSecret, propria: true };
+  } else {
+    if (PAUSA === 'convidados' && !dono) return resposta(origem, 503, { erro: 'Open Finance em pausa pelo administrador. Seus dados continuam salvos.', codigo: 'PAUSADO' });
+    if (!Deno.env.get('PLUGGY_CLIENT_ID') || !Deno.env.get('PLUGGY_CLIENT_SECRET')) {
+      return resposta(origem, 500, { erro: 'Faltam os segredos da Pluggy no Supabase.' });
+    }
+    cred = { clientId: Deno.env.get('PLUGGY_CLIENT_ID')!, clientSecret: Deno.env.get('PLUGGY_CLIENT_SECRET')!, propria: false };
+  }
+  const q: Quem = { uid, dono, opaco: await idOpaco(uid), cred };
 
   try {
-    if (acao === 'conexao') return resposta(origem, 200, await conexao(itemId));
+    if (acao === 'status') {
+      if (cred.propria) await chavePluggy(cred); // testa a chave própria
+      return resposta(origem, 200, { liberado: true, papel: dono ? 'dono' : 'convidado', chave: cred.propria ? 'propria' : 'compartilhada' });
+    }
+    if (acao === 'token') {
+      if (itemId && !UUID.test(itemId)) return resposta(origem, 400, { erro: 'Identificador da conexão inválido.' });
+      return resposta(origem, 200, await tokenConnect(q, itemId || undefined));
+    }
+    if (!itemId || !UUID.test(itemId)) return resposta(origem, 400, { erro: 'Identificador da conexão inválido (deve ser um UUID).' });
+    if (acao === 'conexao') return resposta(origem, 200, await conexao(q, itemId));
     if (acao === 'transacoes') {
       const desde = de && DATA.test(de) ? de : new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
-      return resposta(origem, 200, await transacoes(itemId, desde));
+      return resposta(origem, 200, await transacoes(q, itemId, desde));
+    }
+    if (acao === 'desconectar') {
+      await itemDoUsuario(q, itemId);
+      await pluggy(cred, `/items/${itemId}`, { method: 'DELETE' });
+      return resposta(origem, 200, { ok: true });
     }
     return resposta(origem, 400, { erro: 'Ação desconhecida.' });
   } catch (e) {
-    console.error('open-finance', acao, (e as Error).message); // sem dados financeiros no log
-    return resposta(origem, 502, { erro: (e as Error).message });
+    const err = e as ErroOF;
+    console.error('open-finance', acao, err.codigo || '', err.message); // sem dados financeiros nem chaves no log
+    return resposta(origem, err.status || 502, { erro: err.message, codigo: err.codigo || 'ERRO' });
   }
 });

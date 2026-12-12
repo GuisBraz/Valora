@@ -428,7 +428,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function formConexao(c = {}) {
   const nova = !c.id;
   abrirFolha(`<h3>${nova ? 'Conectar banco' : 'Editar conexão'}</h3>
-    ${nova ? `<p class="nota">Cole o <b>Item ID</b> do banco que aparece no painel da Pluggy depois de conectar o MeuPluggy. Ele fica guardado cifrado, como o resto dos seus dados.</p>` : ''}
+    ${nova ? `<p class="nota">Jeito manual: cole o <b>Item ID</b> do banco que aparece no painel da Pluggy. Ele fica guardado cifrado, como o resto dos seus dados. O jeito fácil é o <a href="#" data-acao="conectar-banco">Conectar com o Meu Pluggy</a>.</p>` : ''}
     <label class="campo"><span>Nome no Valora</span><input name="nome" value="${esc(c.nome || '')}" placeholder="Ex.: Nubank, Itaú" maxlength="30"></label>
     <label class="campo"><span>Item ID (Pluggy)</span><input name="itemId" value="${esc(c.itemId || '')}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false" style="font-family:var(--f-mono);font-size:14px"></label>
     <div class="botoes">
@@ -448,13 +448,184 @@ async function salvarConexaoDaFolha(el) {
   if (store.conexoes().some(c => c.itemId === itemId && c.id !== formConexao.atual.id)) return aviso('Esse banco já está conectado');
   el.disabled = true; el.textContent = 'Conferindo…';
   try {
-    const info = await openfinance.chamar(sessao.nuvem, { acao: 'conexao', itemId });
-    const c = store.salvarConexao({ ...formConexao.atual, nome, itemId, banco: info.banco, status: info.status, atualizadoNoBanco: info.atualizadoEm });
+    const tipo = formConexao.atual.id ? openfinance.chaveDaConexao(formConexao.atual) : openfinance.chaveNova(of());
+    const info = await chamarOF({ acao: 'conexao', itemId }, tipo);
+    const c = store.salvarConexao({ ...formConexao.atual, nome, itemId, banco: info.banco, status: info.status, atualizadoNoBanco: info.atualizadoEm, ...(formConexao.atual.id ? {} : { chave: tipo }) });
     fecharFolha();
     await buscarConexao(c.id);
   } catch (e) {
     aviso(e.message); el.disabled = false; el.textContent = 'Tentar de novo';
   }
+}
+
+// ---------- Acesso ao Open Finance: convite, chave própria e freio de emergência ----------
+const of = () => store.dados().config.openFinance || {};
+const salvarOF = parcial => store.salvarConfig({ openFinance: { ...of(), ...parcial } });
+const MEU_PLUGGY = 'https://meu.pluggy.ai';
+const PAINEL_PLUGGY = 'https://dashboard.pluggy.ai';
+
+/**
+ * Chama o intermediário com o convite e a chave certa. Se a Pluggy (ou o administrador) frear,
+ * guarda a pausa: o Valora para de buscar sozinho até alguém tentar de novo. Nada é apagado.
+ */
+async function chamarOF(corpo, tipo = 'compartilhada') {
+  try {
+    const r = await openfinance.chamar(sessao.nuvem, openfinance.montarCorpo(corpo, of(), tipo));
+    if (of().pausa?.[tipo]) { const pausa = { ...of().pausa }; delete pausa[tipo]; salvarOF({ pausa }); }
+    return r;
+  } catch (e) {
+    if (openfinance.CODIGOS_PAUSA.includes(e.codigo) && sessao?.aberta) {
+      salvarOF({ pausa: { ...(of().pausa || {}), [tipo]: { codigo: e.codigo, msg: e.message, desde: new Date().toISOString() } } });
+    }
+    throw e;
+  }
+}
+
+/** Convite vindo do link (?convite=…): guardado até a pessoa entrar, depois vai cifrado nas configurações. */
+function adotarConviteDoLink() {
+  const c = localStorage.getItem('valora:convite');
+  if (!c) return;
+  if (!of().convite) salvarOF({ convite: c });
+  localStorage.removeItem('valora:convite');
+}
+
+// Assistente "Conectar banco": convite (se precisar) → Meu Pluggy → janela da Pluggy → pronto.
+const assistente = { passo: '', banco: '', erro: '' };
+async function abrirAssistente(passo) {
+  if (passo) { assistente.passo = passo; return desenharAssistente(); }
+  assistente.passo = 'conferindo'; assistente.erro = '';
+  desenharAssistente();
+  try {
+    const st = await chamarOF({ acao: 'status' }, openfinance.chaveNova(of()));
+    if (st.papel && st.papel !== of().papel) salvarOF({ papel: st.papel });
+    assistente.passo = store.conexoes().length ? 'conectar' : 'meupluggy';
+  } catch (e) {
+    assistente.erro = e.message;
+    assistente.passo = e.codigo === 'NAO_LIBERADO' ? 'convite' : openfinance.CODIGOS_PAUSA.includes(e.codigo) ? 'pausa' : 'erro';
+  }
+  if (!folha.hidden && folhaCorpo.querySelector('.assistente')) desenharAssistente();
+}
+
+function desenharAssistente() {
+  const p = assistente.passo;
+  const rodape = `<p class="as-rodape"><a href="#" data-acao="conexao-manual">Colar o Item ID</a> · <a href="#" data-acao="chave-propria">Usar minha chave da Pluggy</a></p>`;
+  const etapa = (n, t) => `<div class="as-etapa"><span>Passo ${n} de 2</span><b>${t}</b></div>`;
+  let html;
+  if (p === 'conferindo') html = `<h3>Conectar banco</h3><p class="nota">Preparando…</p>`;
+  else if (p === 'convite') html = `<h3>Conectar banco</h3>
+    <p class="nota">Para ler seus bancos, o Valora precisa do <b>código de convite</b> que você recebeu.</p>
+    <label class="campo"><span>Código de convite</span><input name="convite" value="${esc(of().convite || '')}" autocomplete="off" spellcheck="false" autocapitalize="characters" style="font-family:var(--f-mono)"></label>
+    ${assistente.erro && of().convite ? `<p class="as-erro">${esc(assistente.erro)}</p>` : ''}
+    <button class="botao largo" data-acao="salvar-convite">Continuar</button>
+    <p class="as-rodape"><a href="#" data-acao="chave-propria">Tenho minha própria chave da Pluggy</a></p>`;
+  else if (p === 'meupluggy') html = `<h3>Conectar banco</h3>${etapa(1, 'Seus bancos no Meu Pluggy')}
+    <p class="nota">O Valora lê seus bancos pelo <b>Open Finance</b>, usando o <b>Meu Pluggy</b> (grátis). Lá você cria uma conta e autoriza cada banco pelo app do próprio banco. Leva uns 3 minutos e é só uma vez.</p>
+    <a class="botao largo" href="${MEU_PLUGGY}" target="_blank" rel="noopener">Abrir o Meu Pluggy ↗</a>
+    <button class="botao sec largo" data-acao="assistente" data-passo="conectar">Já conectei meus bancos →</button>
+    ${rodape}`;
+  else if (p === 'conectar') html = `<h3>Conectar banco</h3>${etapa(2, 'Trazer para o Valora')}
+    <p class="nota">Abra a janela da Pluggy, escolha <b>Meu Pluggy</b>, entre com a sua conta e autorize o banco. O Valora recebe a conexão sozinho e já busca os últimos 3 meses.</p>
+    ${assistente.erro ? `<p class="as-erro">${esc(assistente.erro)}</p>` : ''}
+    <button class="botao largo" data-acao="abrir-pluggy">Conectar com o Meu Pluggy</button>
+    <p class="as-rodape"><a href="#" data-acao="assistente" data-passo="meupluggy">Ainda não conectei no Meu Pluggy</a></p>
+    ${rodape}`;
+  else if (p === 'pronto') html = `<h3>Pronto!</h3>
+    <div class="as-ok"><span aria-hidden="true">✓</span><b>${esc(assistente.banco)} conectado</b><small>Buscando os lançamentos dos últimos 3 meses…</small></div>
+    <p class="nota">Tem outro banco autorizado no Meu Pluggy? Conecte também; cada banco é uma autorização.</p>
+    <div class="botoes"><button class="botao sec" data-acao="assistente" data-passo="conectar" style="flex:1">Conectar outro banco</button>
+    <button class="botao" data-acao="fechar-folha" style="flex:1">Concluir</button></div>`;
+  else if (p === 'pausa') { const t = openfinance.textoPausa(of().pausa?.[openfinance.chaveNova(of())]?.codigo, of().papel); html = `<h3>${esc(t.titulo)}</h3>
+    <p class="nota">${esc(t.texto)}</p><p class="nota">Seus lançamentos, categorias e regras continuam aqui. Dá para lançar à mão normalmente.</p>
+    <button class="botao largo" data-acao="chave-propria">Usar minha chave da Pluggy</button>
+    <button class="botao sec largo" data-acao="conectar-banco">Tentar de novo</button>`; }
+  else html = `<h3>Conectar banco</h3><p class="as-erro">${esc(assistente.erro || 'Não deu certo.')}</p>
+    <button class="botao largo" data-acao="conectar-banco">Tentar de novo</button>${rodape}`;
+  const montada = !folha.hidden && folhaCorpo.querySelector('.assistente');
+  if (montada) { folhaCorpo.querySelector('.assistente').innerHTML = html; folhaCorpo.querySelector('input')?.focus?.({ preventScroll: true }); }
+  else abrirFolha(`<div class="assistente">${html}</div>`);
+}
+
+/** Abre a janela da Pluggy (Pluggy Connect) dentro do Valora e cria a conexão com o que ela devolver. */
+async function abrirPluggy(el) {
+  const tipo = openfinance.chaveNova(of());
+  el.disabled = true; el.textContent = 'Abrindo…'; assistente.erro = '';
+  const fim = () => { if (el.isConnected) { el.disabled = false; el.textContent = 'Conectar com o Meu Pluggy'; } };
+  try {
+    if (sessao.nuvem.demonstracao) { // demonstração: sem Pluggy de verdade
+      await chamarOF({ acao: 'token' }, tipo);
+      return await conexaoRecebida(crypto.randomUUID(), tipo);
+    }
+    const { accessToken } = await chamarOF({ acao: 'token' }, tipo);
+    const { PluggyConnect } = await import('./vendor/pluggy-connect.js');
+    let recebido = false;
+    const pc = new PluggyConnect({
+      connectToken: accessToken,
+      language: 'pt',
+      theme: modoEscuro() ? 'dark' : 'light',
+      onSuccess: ({ item }) => { recebido = true; conexaoRecebida(item.id, tipo).catch(e => { assistente.erro = e.message; desenharAssistente(); }); },
+      onError: ({ message }) => { assistente.erro = message || 'A Pluggy não conseguiu conectar.'; },
+      onClose: () => { fim(); if (!recebido && assistente.erro) desenharAssistente(); },
+    });
+    await pc.init();
+  } catch (e) {
+    assistente.erro = e.message;
+    if (openfinance.CODIGOS_PAUSA.includes(e.codigo)) assistente.passo = 'pausa';
+    desenharAssistente();
+  } finally { fim(); }
+}
+
+async function conexaoRecebida(itemId, tipo) {
+  itemId = String(itemId).toLowerCase();
+  const ja = store.conexoes().find(c => c.itemId === itemId);
+  if (ja) { assistente.banco = ja.nome; assistente.passo = 'pronto'; desenharAssistente(); return; }
+  const info = await chamarOF({ acao: 'conexao', itemId }, tipo);
+  let nome = openfinance.nomeCurtoBanco(info.banco);
+  const usados = new Set(store.conexoes().map(c => c.nome));
+  for (let i = 2; usados.has(nome); i++) nome = `${openfinance.nomeCurtoBanco(info.banco)} ${i}`;
+  const c = store.salvarConexao({ nome, itemId, banco: info.banco, status: info.status, atualizadoNoBanco: info.atualizadoEm, chave: tipo, viaConnect: true });
+  assistente.banco = nome; assistente.passo = 'pronto';
+  if (!folha.hidden) desenharAssistente();
+  buscarConexao(c.id);
+}
+
+/** Chave própria da Pluggy (opcional): fica cifrada nas suas configurações e só vale para conexões novas. */
+function formChavePropria() {
+  const o = of(), tem = !!o.propria?.clientId;
+  abrirFolha(`<h3>Minha chave da Pluggy</h3>
+    <p class="nota">Opcional. Normalmente o Valora usa a chave dele. Com a sua, os dados passam só pela <b>sua</b> aplicação na Pluggy.</p>
+    <ol class="as-lista"><li>Entre em <a href="${PAINEL_PLUGGY}" target="_blank" rel="noopener">dashboard.pluggy.ai</a> com a conta do Meu Pluggy.</li>
+      <li>Crie uma aplicação (grátis) e copie o <b>Client ID</b> e o <b>Client Secret</b>.</li></ol>
+    <label class="campo"><span>Client ID</span><input name="clientId" value="${esc(o.propria?.clientId || '')}" autocomplete="off" spellcheck="false" style="font-family:var(--f-mono);font-size:14px"></label>
+    <label class="campo"><span>Client Secret</span><input name="clientSecret" type="password" value="${esc(o.propria?.clientSecret || '')}" autocomplete="off" spellcheck="false"></label>
+    <label class="check"><input type="checkbox" name="usar" ${o.usarPropria || !tem ? 'checked' : ''}> Usar a minha chave nas conexões novas</label>
+    <p class="nota">Fica guardada cifrada, como o resto dos seus dados. Bancos já conectados continuam com a chave em que foram conectados; para mudar, remova e conecte de novo.</p>
+    <div class="botoes"><button class="botao" data-acao="salvar-chave-propria" style="flex:1">Testar e salvar</button>
+    ${tem ? '<button class="botao perigo" data-acao="remover-chave-propria">Remover</button>' : ''}</div>`);
+}
+async function salvarChavePropria(el) {
+  const f = lerForm(folhaCorpo);
+  const propria = { clientId: f.clientId.trim().toLowerCase(), clientSecret: f.clientSecret.trim() };
+  if (!UUID.test(propria.clientId)) return aviso('O Client ID tem o formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
+  if (propria.clientSecret.length < 10) return aviso('Cole o Client Secret');
+  el.disabled = true; el.textContent = 'Testando…';
+  try {
+    await openfinance.chamar(sessao.nuvem, openfinance.montarCorpo({ acao: 'status' }, { ...of(), propria }, 'propria'));
+    const pausa = { ...(of().pausa || {}) }; delete pausa.propria;
+    salvarOF({ propria, usarPropria: !!f.usar, pausa });
+    fecharFolha(); aviso('Chave da Pluggy salva');
+  } catch (e) { aviso(e.message); el.disabled = false; el.textContent = 'Testar e salvar'; }
+}
+
+/** Aviso de pausa (Início e Open Finance): o que houve e o que dá para fazer. */
+function verPausa() {
+  const p = openfinance.pausaGeral(of(), store.conexoes());
+  if (!p) return aviso('O Open Finance está funcionando');
+  const t = openfinance.textoPausa(p.codigo, of().papel);
+  abrirFolha(`<h3>${esc(t.titulo)}</h3>
+    <p class="nota">${esc(t.texto)}</p>
+    <p class="nota">Desde ${esc(new Date(p.desde).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}. Seus lançamentos, categorias e regras continuam aqui, e dá para lançar à mão normalmente.</p>
+    <button class="botao largo" data-acao="tentar-of">Tentar de novo agora</button>
+    ${p.tipo === 'compartilhada' ? '<button class="botao sec largo" data-acao="chave-propria">Usar minha chave da Pluggy</button>' : '<button class="botao sec largo" data-acao="voltar-chave-valora">Voltar para a chave do Valora</button>'}`);
 }
 
 /** Busca os lançamentos de uma conexão, aplica as regras e salva (cifrado). */
@@ -464,7 +635,7 @@ async function buscarConexao(id, { silencioso = false, completo = false } = {}) 
   estado.buscando.add(id); render();
   try {
     const de = completo ? openfinance.buscarDesde({}) : openfinance.buscarDesde(c);
-    const resp = await openfinance.chamar(sessao.nuvem, { acao: 'transacoes', itemId: c.itemId, de });
+    const resp = await chamarOF({ acao: 'transacoes', itemId: c.itemId, de }, openfinance.chaveDaConexao(c));
     if (!sessao.aberta) return null; // bloqueou no meio da busca: não mexe nos dados
     const contas = openfinance.resumoContas(resp, c.nome);
     const r = store.importarTransacoes(openfinance.converter(resp, c.nome), { contas: contas.map(k => k.nome), desde: de });
@@ -493,7 +664,8 @@ async function buscarConexao(id, { silencioso = false, completo = false } = {}) 
  */
 async function buscarAoAbrir() {
   const tentouAgora = c => c.ultimoErro && c.ultimaTentativa && Date.now() - new Date(c.ultimaTentativa) < 30 * 60e3; // erro: espera 30 min
-  const atrasadas = store.conexoes().filter(c => openfinance.precisaBuscar(c) && !tentouAgora(c));
+  const atrasadas = store.conexoes().filter(c => openfinance.precisaBuscar(c) && !tentouAgora(c)
+    && !openfinance.pausaAtiva(of(), openfinance.chaveDaConexao(c))); // em pausa: não insiste com a Pluggy
   for (const c of atrasadas) await buscarConexao(c.id, { silencioso: true });
 }
 let relogioBusca = null;
@@ -596,12 +768,41 @@ const acoes = {
   'nova-transacao': el => formTransacao({ tipo: el.dataset.tipo }),
   'novo-boleto': () => formBoleto(),
   'ver-conta': verConta,
-  'conectar-banco': () => formConexao(),
+  'conectar-banco': () => abrirAssistente(),
+  'conexao-manual': () => formConexao(),
+  'assistente': el => { assistente.erro = ''; abrirAssistente(el.dataset.passo); },
+  'abrir-pluggy': abrirPluggy,
+  'salvar-convite': async () => {
+    const c = (lerForm(folhaCorpo).convite || '').trim();
+    if (!c) return aviso('Digite o código de convite');
+    salvarOF({ convite: c });
+    await abrirAssistente();
+  },
+  'chave-propria': formChavePropria,
+  'salvar-chave-propria': salvarChavePropria,
+  'remover-chave-propria': () => {
+    if (!confirm('Remover sua chave da Pluggy? Bancos conectados com ela deixam de ser lidos até você conectar de novo.')) return;
+    const pausa = { ...(of().pausa || {}) }; delete pausa.propria;
+    salvarOF({ propria: null, usarPropria: false, pausa }); fecharFolha();
+  },
+  'voltar-chave-valora': () => { salvarOF({ usarPropria: false }); fecharFolha(); abrirAssistente(); },
+  'ver-pausa': verPausa,
+  'tentar-of': async el => {
+    el.disabled = true; el.textContent = 'Tentando…';
+    const p = openfinance.pausaGeral(of(), store.conexoes());
+    const alvo = store.conexoes().filter(c => !p || openfinance.chaveDaConexao(c) === p.tipo);
+    fecharFolha();
+    if (!alvo.length) return abrirAssistente();
+    for (const c of alvo) await buscarConexao(c.id);
+  },
   'editar-conexao': el => formConexao({ ...store.conexoes().find(c => c.id === el.dataset.id) }),
   'salvar-conexao': salvarConexaoDaFolha,
   'remover-conexao': () => {
     if (!confirm('Remover esta conexão? Os lançamentos que já vieram do banco continuam no Valora.')) return;
-    store.removerConexao(formConexao.atual.id); fecharFolha();
+    const c = formConexao.atual;
+    // conexões feitas pela janela da Pluggy também saem da Pluggy (melhor esforço; se falhar, some só daqui)
+    if (c.viaConnect) chamarOF({ acao: 'desconectar', itemId: c.itemId }, openfinance.chaveDaConexao(c)).catch(() => {});
+    store.removerConexao(c.id); fecharFolha();
   },
   'buscar-conexao': el => buscarConexao(el.dataset.id),
   'rebuscar-conexao': el => { fecharFolha(); buscarConexao(el.dataset.id, { completo: true }); },
@@ -814,7 +1015,10 @@ document.addEventListener('click', e => {
     return irPara(pg.dataset.pagina);
   }
   const el = e.target.closest('[data-acao]');
-  if (el && acoes[el.dataset.acao]) acoes[el.dataset.acao](el);
+  if (el && acoes[el.dataset.acao]) {
+    if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault();
+    acoes[el.dataset.acao](el);
+  }
 });
 // Busca nos movimentos: atualiza só a lista (sem perder o foco do campo)
 conteudo.addEventListener('input', e => {
@@ -856,6 +1060,7 @@ export function mostrarApp(s, { sair }) {
   if (!s.nuvem.demonstracao) s.digitalSuportada().then(v => { estado.digitalOk = v; if (estado.pagina === 'config') render(); });
   fecharFolha();
   store.migrar();
+  adotarConviteDoLink();
   render();
   setTimeout(() => { if (sessao === s && s.aberta) { buscarAoAbrir(); ligarBuscaAutomatica(s); } }, 1500);
 }

@@ -140,3 +140,63 @@ export async function chamar(nuvem, corpo) {
   if (!nuvem.chamarFuncao) throw new Error('Open Finance indisponível nesta versão.');
   return nuvem.chamarFuncao('open-finance', corpo);
 }
+
+// ---------- Acesso, chave própria e freio de emergência ----------
+// config.openFinance = { convite, papel, usarPropria, propria: {clientId, clientSecret}, pausa: {compartilhada|propria: {codigo, msg, desde}} }
+
+/** Códigos do intermediário que fazem o Valora parar de buscar sozinho (nada é apagado). */
+export const CODIGOS_PAUSA = ['PLUGGY_BLOQUEOU', 'PAUSADO', 'CHAVE_PROPRIA_RECUSADA', 'LIMITE'];
+const ESPERA_LIMITE = 6 * 3600e3; // "espere um pouco" da Pluggy: tenta de novo sozinho depois de 6 h
+
+/** Qual chave da Pluggy esta conexão usa. As antigas usam a do Valora. */
+export const chaveDaConexao = c => (c?.chave === 'propria' ? 'propria' : 'compartilhada');
+/** Chave para conexões novas. */
+export const chaveNova = of => (of?.usarPropria && of?.propria?.clientId ? 'propria' : 'compartilhada');
+
+/** A pausa desta chave ainda vale? (a de "limite" vence sozinha depois de 6 h). */
+export function pausaAtiva(of, tipo, agora = Date.now()) {
+  const p = of?.pausa?.[tipo];
+  if (!p || !CODIGOS_PAUSA.includes(p.codigo)) return null;
+  if (p.codigo === 'LIMITE' && agora - new Date(p.desde).getTime() >= ESPERA_LIMITE) return null;
+  return p;
+}
+/** Alguma pausa que afete as conexões que a pessoa tem (ou a chave das novas, se não tiver nenhuma). */
+export function pausaGeral(of, conexoes, agora = Date.now()) {
+  const tipos = conexoes.length ? [...new Set(conexoes.map(chaveDaConexao))] : [chaveNova(of)];
+  for (const t of tipos) { const p = pausaAtiva(of, t, agora); if (p) return { ...p, tipo: t }; }
+  return null;
+}
+
+/** Corpo do pedido com o convite e, se for o caso, a chave própria (que só vai cifrada no TLS e não é gravada). */
+export function montarCorpo(corpo, of, tipo = 'compartilhada') {
+  const out = { ...corpo };
+  if (of?.convite) out.convite = of.convite;
+  if (tipo === 'propria' && of?.propria?.clientId) out.chave = { clientId: of.propria.clientId, clientSecret: of.propria.clientSecret };
+  return out;
+}
+
+/** "Nu Pagamentos S.A." → "Nubank"; "Itaú Unibanco" → "Itaú"; o resto fica como veio (até 30 letras). */
+export function nomeCurtoBanco(banco = '') {
+  const b = String(banco).replace(/\s+/g, ' ').trim();
+  const conhecidos = [[/\bnu\s?(bank|pagamentos)\b/i, 'Nubank'], [/ita[uú]/i, 'Itaú'], [/santander/i, 'Santander'], [/bradesco/i, 'Bradesco'],
+    [/banco do brasil|\bbb\b/i, 'Banco do Brasil'], [/caixa/i, 'Caixa'], [/\binter\b/i, 'Inter'], [/c6/i, 'C6'], [/mercado ?pago/i, 'Mercado Pago'],
+    [/picpay/i, 'PicPay'], [/sicoob/i, 'Sicoob'], [/sicredi/i, 'Sicredi'], [/btg/i, 'BTG'], [/xp\b/i, 'XP']];
+  for (const [re, nome] of conhecidos) if (re.test(b)) return nome;
+  return b.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+S\.?\s?A\.?$/i, '').replace(/\bOpen Finance\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 30) || 'Banco';
+}
+
+/** Textos do aviso de pausa, por motivo. */
+export function textoPausa(codigo, papel) {
+  const convidado = papel === 'convidado';
+  switch (codigo) {
+    case 'PLUGGY_BLOQUEOU': return { titulo: 'A Pluggy recusou o acesso',
+      texto: `Por segurança, o Valora parou de buscar nos bancos. ${convidado ? 'Avise quem te convidou. ' : ''}Se quiser continuar agora, use a sua própria chave da Pluggy.` };
+    case 'PAUSADO': return { titulo: 'Open Finance em pausa',
+      texto: `A busca nos bancos foi pausada pelo administrador. ${convidado ? 'Você pode usar a sua própria chave da Pluggy enquanto isso.' : 'Para voltar, apague o segredo OPEN_FINANCE_PAUSA no Supabase.'}` };
+    case 'CHAVE_PROPRIA_RECUSADA': return { titulo: 'Sua chave da Pluggy foi recusada',
+      texto: 'Confira o Client ID e o Client Secret, ou volte a usar a chave do Valora.' };
+    case 'LIMITE': return { titulo: 'A Pluggy pediu um tempo',
+      texto: 'O Valora tenta de novo sozinho em algumas horas.' };
+    default: return { titulo: 'Open Finance em pausa', texto: '' };
+  }
+}

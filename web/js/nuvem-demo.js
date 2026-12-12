@@ -31,8 +31,14 @@ export function criarNuvemDemo() {
     },
     assinarRegistros(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); },
     /** Open Finance de mentira: devolve um extrato inventado para qualquer identificador. */
-    async chamarFuncao(nome, { acao, itemId }) {
+    async chamarFuncao(nome, { acao, itemId, chave }) {
       await new Promise(r => setTimeout(r, 600));
+      // para testar o freio de emergência: localStorage 'valora:demo-of-falha' = PLUGGY_BLOQUEOU, PAUSADO, LIMITE, NAO_LIBERADO…
+      const falha = globalThis.localStorage?.getItem('valora:demo-of-falha');
+      if (falha) throw Object.assign(new Error(`Simulação: ${falha}`), { codigo: falha });
+      if (acao === 'status') return { liberado: true, papel: 'dono', chave: chave ? 'propria' : 'compartilhada' };
+      if (acao === 'token') return { accessToken: 'demo' };
+      if (acao === 'desconectar') return { ok: true };
       const conexao = { itemId, banco: 'Banco Demonstração', status: 'UPDATED', atualizadoEm: new Date().toISOString(), erro: null };
       if (acao === 'conexao') return conexao;
       const dia = n => new Date(Date.now() - n * 864e5).toISOString();

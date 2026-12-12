@@ -13,7 +13,7 @@ Banco ──Open Finance──> MeuPluggy ──> API da Pluggy
 ```
 
 - A chave secreta da Pluggy fica **só** nos segredos do Supabase. Ela nunca vai para o site.
-- O intermediário só atende usuários da lista `VALORA_USUARIOS`, e só os sites do Valora.
+- O intermediário só atende você (`VALORA_USUARIOS`) e quem tem convite (`VALORA_CONVITES`), e só os sites do Valora.
 - Ele não grava nem registra nenhum valor. Quem guarda é o navegador, já cifrado.
 - O **Item ID** de cada banco fica salvo cifrado, como o resto dos seus dados.
 - Os bancos atualizam no MeuPluggy **uma vez por dia**. O Valora busca sozinho ao abrir (se a última busca tiver mais de 6 h) ou quando você clica em **Buscar**.
@@ -48,15 +48,54 @@ Banco ──Open Finance──> MeuPluggy ──> API da Pluggy
 
 ### 4. Conecte no Valora
 1. Abra **Open Finance** → **+ Conectar banco**.
-2. Dê um nome (ex.: "Nubank") e cole o Item ID.
-3. Clique em **Conectar e buscar**. Os últimos 90 dias entram em Entradas e saídas, já categorizados pelas suas regras.
+2. Clique em **Conectar com o Meu Pluggy**. Na janela da Pluggy, escolha **Meu Pluggy**, entre e autorize o banco.
+3. O Valora recebe a conexão sozinho e busca os últimos 3 meses. Repita para cada banco.
+
+Jeito manual (se a janela não oferecer o Meu Pluggy): **Colar o Item ID** no rodapé do assistente.
+
+## Convidar outras pessoas (desde a 2.12)
+
+Uso pessoal, sem fins comerciais, para poucas pessoas próximas.
+
+1. Rode `python scripts/convite.py`. Ele mostra um código e o link `https://valora-gb.web.app/?convite=CÓDIGO`.
+2. No Supabase, **Edge Functions → Secrets**, acrescente o código em `VALORA_CONVITES` (vários separados por vírgula).
+3. Mande o link para a pessoa. Ele abre direto em **Criar conta**; depois ela vai em **Open Finance → Conectar meus bancos**.
+
+O que a pessoa faz: cria a conta no Valora, cria a conta no Meu Pluggy e autoriza os bancos, e toca em **Conectar com o Meu Pluggy**.
+
+Proteções:
+- Cada conexão é marcada na Pluggy com um identificador opaco da pessoa (um hash, não o e-mail). O intermediário só devolve conexões da própria pessoa; ninguém lê os bancos de outro, nem você.
+- Para tirar o acesso de alguém, apague o código dela de `VALORA_CONVITES`.
+- Quem preferir pode usar a **própria chave da Pluggy** (Open Finance → "Chave da Pluggy: usar a minha"). Ela fica cifrada nas configurações da pessoa e o intermediário não a grava.
+
+## Protocolo de emergência (a Pluggy reclamou, avisou ou bloqueou)
+
+O Valora já reage sozinho: se a Pluggy recusar a chave (401/403) ou pedir tempo (429), o intermediário devolve um código (`PLUGGY_BLOQUEOU`, `LIMITE`) e o app **para de buscar sozinho**, mostra a faixa "Seus dados estão salvos" e oferece usar a chave própria. Nada é apagado: lançamentos, categorias e regras ficam cifrados no Supabase.
+
+O que você faz, na ordem:
+
+1. **Frear na hora.** Supabase → Edge Functions → Secrets → crie `OPEN_FINANCE_PAUSA`:
+   - `convidados`: só os convidados param de usar a chave do Valora; você continua.
+   - `tudo`: ninguém busca nada (nem com chave própria).
+   Para voltar ao normal, apague o segredo.
+2. **Responder à Pluggy** explicando o uso (pessoal, poucas pessoas, sem fins comerciais) e perguntar o que eles preferem.
+3. **Se pedirem para parar com terceiros:** deixe `OPEN_FINANCE_PAUSA=convidados` e avise as pessoas para usarem a própria chave (cada uma conecta de novo; leva uns 2 minutos). Quem remover uma conexão feita pela janela da Pluggy também a apaga da sua aplicação na Pluggy.
+4. **Se bloquearem a sua aplicação:** crie uma aplicação nova no painel da Pluggy, troque `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` e reconecte seus bancos. Ou use você também a chave própria.
+
+| Código | Quem gera | O app faz |
+|---|---|---|
+| `PLUGGY_BLOQUEOU` | Pluggy recusou a chave do Valora | Para de buscar até alguém tocar em "Tentar de novo" |
+| `PAUSADO` | Você (`OPEN_FINANCE_PAUSA`) | Para de buscar até alguém tocar em "Tentar de novo" |
+| `CHAVE_PROPRIA_RECUSADA` | Pluggy recusou a chave da pessoa | Para só as conexões dessa chave |
+| `LIMITE` | Pluggy pediu tempo (429) | Espera 6 h e tenta sozinho |
+| `NAO_LIBERADO` | Sem convite válido | Pede o código de convite |
 
 ## Problemas comuns
 
 | Mensagem | O que fazer |
 |---|---|
 | "O intermediário do Open Finance ainda não foi publicado" | Publique a função `open-finance` (passo 3.3). |
-| "Este usuário não está liberado…" | Confira o UID em `VALORA_USUARIOS`. |
+| "Falta o código de convite" / "Código de convite inválido" | Confira o UID em `VALORA_USUARIOS` (você) ou o código em `VALORA_CONVITES` (convidados). |
 | "Faltam os segredos da Pluggy no Supabase" | Cadastre `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET`. |
 | Status "Autorização vencida" ou "Desatualizado" | Renove o consentimento do banco no MeuPluggy. |
 | Lançamento na categoria errada | Crie uma regra em Configurações; os próximos já entram certos. |

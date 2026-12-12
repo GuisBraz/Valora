@@ -103,6 +103,6 @@ export async function chamarFuncao(nome, corpo) {
   }
   const j = await r.json().catch(() => ({}));
   if (r.status === 404 && !j.erro) throw new Error('O intermediário do Open Finance ainda não foi publicado no Supabase.');
-  if (!r.ok) throw new Error(j.erro || j.message || `Erro ${r.status} no intermediário.`);
+  if (!r.ok) throw Object.assign(new Error(j.erro || j.message || `Erro ${r.status} no intermediário.`), { codigo: j.codigo || null });
   return j;
 }

@@ -62,6 +62,7 @@ const TELAS = {
 
   criar: () => cartao(`
     <h1>Criar conta</h1>
+    ${localStorage.getItem('valora:convite') ? '<p class="nota convite-ok">✓ Convite recebido. Crie sua conta e depois conecte seus bancos em <b>Open Finance</b>.</p>' : ''}
     <form data-form="criar">
       <label class="campo"><span>E-mail</span><input name="email" type="email" autocomplete="username" required></label>
       <label class="campo"><span>Senha (mínimo ${SENHA_MIN} caracteres)</span><input name="senha" type="password" autocomplete="new-password" minlength="${SENHA_MIN}" required></label>
@@ -281,7 +282,18 @@ async function iniciarSupabase() {
   const usuario = await sessao.iniciar();
   if (recuperando) tela('redefinir');
   else if (usuario) tela('desbloquear');
-  else tela('entrar');
+  else tela(localStorage.getItem('valora:convite') ? 'criar' : 'entrar');
+}
+
+// Convite pelo link (?convite=CODIGO): guarda neste aparelho até a pessoa entrar; depois vai cifrado nas configurações.
+{
+  const u = new URL(location.href);
+  const c = (u.searchParams.get('convite') || '').trim();
+  if (c) {
+    if (/^[\w-]{4,60}$/.test(c)) localStorage.setItem('valora:convite', c);
+    u.searchParams.delete('convite');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }
 }
 
 iniciarSupabase().catch(e => { console.error(e); tela('entrar'); });
