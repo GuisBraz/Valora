@@ -4,6 +4,7 @@ import * as paginas from './paginas.js';
 import { brl, esc, nomeMes, dataCurta, aoTrocarTema, trocarTema, modoEscuro } from './util.js';
 import { esconderDica } from './graficos.js';
 import * as openfinance from './openfinance.js';
+import * as compras from './compras.js';
 import { gerarXlsx, TIPO_XLSX } from './planilha.js';
 import { iniciarOcultar, alternarValores } from './ocultar.js';
 
@@ -26,6 +27,7 @@ const PAGINAS = {
   faturas: { titulo: '<em>Faturas</em>', render: paginas.faturas, semMes: true },
   cartoes: { titulo: '<em>Cartões</em>', render: paginas.paginaCartoes, semMes: true },
   movimentos: { titulo: 'Entradas e <em>saídas</em>', render: paginas.movimentos },
+  compras: { titulo: 'Compras <em>planejadas</em>', render: paginas.paginaCompras, semMes: true },
   // a aba Open Finance usa o mês (boletos do mês); as outras abas não
   config: { titulo: '<em>Configurações</em>', render: paginas.config, semMes: () => estado.cfgAba !== 'bancos' },
 };
@@ -234,6 +236,75 @@ function salvarBoletoDaFolha() {
   store.salvarBoleto({ ...formBoleto.atual, descricao: f.descricao.trim(), valor, dia: f.dia, categoria: f.categoria, repeticao: f.repeticao, parcelas: f.repeticao === 'parcelado' ? f.parcelas : 1, inicio: f.inicio || estado.mes });
   fecharFolha();
   aviso('Boleto salvo');
+}
+
+// ---------- compras planejadas ----------
+function formCompra(it = {}) {
+  const nova = !it.id;
+  const parc = it.parcelas > 1;
+  abrirFolha(`<h3>${nova ? 'Nova compra' : it.comprado ? 'Compra feita' : 'Editar compra'}</h3>
+    <label class="campo"><span>O que você quer comprar</span><input name="nome" value="${esc(it.nome || '')}" placeholder="Ex.: Celular novo, Pneu da moto" maxlength="80"></label>
+    <div class="lado">
+      <label class="campo campo-valor"><span>Valor estimado (R$)</span><input name="valor" inputmode="decimal" value="${campoValor(it.valor)}" placeholder="0,00"></label>
+      <label class="campo"><span>Como pagar</span><select name="forma">
+        <option value="vista" ${parc ? '' : 'selected'}>À vista</option>
+        <option value="parcelado" ${parc ? 'selected' : ''}>Parcelado</option></select></label>
+    </div>
+    <div class="lado">
+      <label class="campo cp-parcelas" ${parc ? '' : 'hidden'}><span>Nº de parcelas</span><input name="parcelas" type="number" min="2" max="48" inputmode="numeric" value="${parc ? it.parcelas : 10}"></label>
+      <label class="campo"><span>Quero comprar em (opcional)</span><input name="desejado" type="month" min="${store.mesAtual()}" value="${esc(it.desejado || '')}"></label>
+    </div>
+    ${it.comprado ? '' : '<div class="cp-previa" aria-live="polite"></div>'}
+    <div class="botoes">
+      <button class="botao" data-acao="salvar-compra" style="flex:1">Salvar</button>
+      ${!nova && !it.comprado ? '<button class="botao sec" data-acao="comprei">✓ Comprei</button>' : ''}
+      ${it.comprado ? '<button class="botao sec" data-acao="desfazer-compra">Voltar para a lista</button>' : ''}
+      ${!nova ? '<button class="botao perigo" data-acao="excluir-compra">Excluir</button>' : ''}
+    </div>`, raiz => {
+    const previa = () => {
+      const f = lerCompra(raiz);
+      raiz.querySelector('.cp-parcelas').hidden = f.parcelas === 1;
+      const el = raiz.querySelector('.cp-previa');
+      if (!el) return;
+      if (!(f.valor > 0)) { el.innerHTML = '<span class="sub">Digite o valor para ver quando cabe.</span>'; return; }
+      const pr = compras.projetar({ extra: { ...f, id: it.id } });
+      const p = pr.plano.find(x => x.item.id === (it.id || '__extra__'));
+      const q = paginas.quandoCabe(p);
+      const det = p.k === 0 ? (f.parcelas > 1 ? `A parcela de ${brl(p.parcela)} cabe todo mês.` : 'Cabe no que sobra deste mês sem atrasar o resto da lista.')
+        : p.mes == null ? `Com a sobra de ${brl(pr.base.sobra)} por mês, não dá nos próximos ${compras.HORIZONTE} meses. Tente parcelar ou diminuir o valor.`
+        : `${p.atraso > 0 ? 'No mês que você quer ainda não dá. ' : ''}Sobrando ≈ ${brl(pr.base.sobra)} por mês, até lá dá para ${f.parcelas > 1 ? `assumir a parcela de ${brl(p.parcela)}` : `juntar ${brl(f.valor)}`} sem atrasar o resto da lista.`;
+      el.innerHTML = `<b class="status-${q.cls}">${esc(q.txt)}</b><span>${esc(det)}</span>`;
+    };
+    raiz.addEventListener('input', previa);
+    raiz.addEventListener('change', previa);
+    previa();
+  });
+  formCompra.atual = it;
+}
+function lerCompra(raiz) {
+  const f = lerForm(raiz);
+  return { nome: f.nome.trim(), valor: numero(f.valor), parcelas: f.forma === 'parcelado' ? Math.max(2, Math.round(Number(f.parcelas) || 2)) : 1, desejado: f.desejado || '' };
+}
+function salvarCompraDaFolha() {
+  const f = lerCompra(folhaCorpo);
+  if (!f.nome) return aviso('Diga o que você quer comprar');
+  if (!(f.valor > 0)) return aviso('Informe o valor estimado');
+  compras.salvarItem({ ...formCompra.atual, ...f });
+  fecharFolha();
+  aviso('Compra salva');
+}
+function formBaseCompras() {
+  const c = compras.cfg();
+  const auto = compras.base(undefined, { automatico: true });
+  abrirFolha(`<h3>Conta da projeção</h3>
+    <p class="nota">Deixe em branco para o Valora calcular sozinho. Valores de agora: entra ${brl(auto.entrada)} e sai ≈ ${brl(auto.gasto)} por mês.</p>
+    <div class="lado">
+      <label class="campo campo-valor"><span>Entra por mês (R$)</span><input name="entradaMensal" inputmode="decimal" value="${campoValor(c.entradaMensal)}" placeholder="${campoValor(auto.entrada) || 'automático'}"></label>
+      <label class="campo campo-valor"><span>Gasto normal por mês (R$)</span><input name="gastoMensal" inputmode="decimal" value="${campoValor(c.gastoMensal)}" placeholder="${campoValor(auto.gasto) || 'automático'}"></label>
+    </div>
+    <label class="campo campo-valor"><span>Folga: quanto guardar todo mês antes das compras (R$)</span><input name="folga" inputmode="decimal" value="${campoValor(c.folga)}" placeholder="0,00"></label>
+    <p class="nota">O gasto automático é a média das saídas dos últimos 3 meses fechados (sem o que foi para a reserva). A folga fica de fora: as compras só usam o que sobra depois dela.</p>
+    <div class="botoes"><button class="botao" data-acao="salvar-base-compras" style="flex:1">Salvar</button></div>`);
 }
 
 /** Categorias: o que foi pago nesta categoria no mês (data e valor de cada pagamento) e os boletos a pagar. */
@@ -809,7 +880,7 @@ const acoes = {
   'abrir-menu': () => document.body.classList.add('menu-aberto'),
   'fechar-menu': () => document.body.classList.remove('menu-aberto'),
   'fechar-folha': fecharFolha,
-  'novo': () => estado.pagina === 'config' && estado.cfgAba === 'bancos' ? formBoleto() : escolherNovo(),
+  'novo': () => estado.pagina === 'config' && estado.cfgAba === 'bancos' ? formBoleto() : estado.pagina === 'compras' ? formCompra() : escolherNovo(),
   'abrir-bancos': () => abrirBancos(),
   'ver-categoria': el => verCategoria(el.dataset.nome),
   'ver-resumo': el => verResumo(el.dataset.parte),
@@ -817,6 +888,20 @@ const acoes = {
   'fat-escolher': el => { estado.fat.chave = el.dataset.chave; estado.fat.busca = ''; render(); },
   'nova-transacao': el => formTransacao({ tipo: el.dataset.tipo }),
   'novo-boleto': () => formBoleto(),
+  'nova-compra': () => formCompra(),
+  'editar-compra': el => formCompra({ ...compras.cfg().itens.find(x => x.id === el.dataset.id) }),
+  'salvar-compra': salvarCompraDaFolha,
+  'mover-compra': el => compras.mover(el.dataset.id, Number(el.dataset.passo)),
+  'comprei': () => { compras.marcarComprado(formCompra.atual.id); fecharFolha(); aviso('Marcada como comprada'); },
+  'desfazer-compra': () => { compras.marcarComprado(formCompra.atual.id, false); fecharFolha(); aviso('Voltou para a lista'); },
+  'excluir-compra': () => { compras.removerItem(formCompra.atual.id); fecharFolha(); aviso('Compra excluída'); },
+  'base-compras': formBaseCompras,
+  'salvar-base-compras': () => {
+    const f = lerForm(folhaCorpo);
+    const v = x => (String(x).trim() === '' ? null : numero(x));
+    compras.salvarBase({ entradaMensal: v(f.entradaMensal), gastoMensal: v(f.gastoMensal), folga: v(f.folga) });
+    fecharFolha(); aviso('Conta atualizada');
+  },
   'ver-conta': verConta,
   'conectar-banco': () => abrirAssistente(),
   'conexao-manual': () => formConexao(),

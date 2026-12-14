@@ -2,10 +2,11 @@
 import * as store from './store.js';
 import { brl, esc, nomeMes, mesCurto, dataCurta, diaLongo, nomeCat, iniciais, pct, variacao, corTema } from './util.js';
 import * as graficos from './graficos.js';
+import * as compras from './compras.js';
 import { nomeStatus, proximaLeitura, proximaBuscaGeral, pausaGeral, textoPausa } from './openfinance.js';
 
 const { NAO_CONTAR } = store;
-const VERSAO = '2.12';
+const VERSAO = '2.13';
 
 // ---------- peças reutilizadas ----------
 /** Pagamento de fatura: sai da conta (conta no caixa), mas fica fora dos custos. */
@@ -553,6 +554,92 @@ function faixaPausa() {
   const t = textoPausa(p.codigo, of.papel);
   return `<button class="faixa-pausa" data-acao="ver-pausa"><span class="fp-ic" aria-hidden="true">‖</span>
     <span><b>${esc(t.titulo)}</b><small>Seus dados estão salvos · toque para ver o que fazer</small></span><span class="fb-seta">›</span></button>`;
+}
+
+// ---------- Compras planejadas ----------
+/** Quando a compra cabe: "Dá este mês", "Em março" ou "Não cabe em 2 anos". */
+export function quandoCabe(p, atual = store.mesAtual(), { curto = false } = {}) {
+  if (!(p.item.valor > 0)) return { cls: '', txt: 'Informe o valor' };
+  if (p.mes == null) return { cls: 'vermelho', txt: `Não cabe em ${compras.HORIZONTE / 12} anos` };
+  if (curto && p.k > 0) return { cls: p.atraso > 0 ? 'amarelo' : 'azul', txt: `${p.atraso > 0 ? 'Só em' : 'Em'} ${mesCurto(p.mes).toLowerCase()}/${p.mes.slice(2, 4)}` };
+  const nome = p.mes.slice(0, 4) === atual.slice(0, 4) ? nomeMes(p.mes).replace(/ de \d{4}$|\s\d{4}$/, '') : nomeMes(p.mes);
+  if (p.k === 0) return { cls: 'verde', txt: 'Dá este mês' };
+  return { cls: p.atraso > 0 ? 'amarelo' : 'azul', txt: `${p.atraso > 0 ? 'Só em' : 'Em'} ${nome.toLowerCase()}${p.atraso > 0 ? ` (${p.atraso} ${p.atraso === 1 ? 'mês' : 'meses'} depois)` : ''}` };
+}
+const formaCompra = it => (it.parcelas > 1 ? `${it.parcelas}× de ${brl(it.valor / it.parcelas)}` : 'à vista');
+
+export function paginaCompras() {
+  const atual = store.mesAtual();
+  const pend = compras.pendentes();
+  const feitas = compras.compradas();
+  const pr = compras.projetar();
+  const b = pr.base;
+  const totalLista = pend.reduce((s, i) => s + i.valor, 0);
+  const ultimo = pr.plano.every(p => p.mes) && pr.plano.length ? pr.plano.reduce((m, p) => (p.mes > m ? p.mes : m), atual) : null;
+  const fonte = {
+    salario: 'o salário informado', media: `a média de ${b.meses.map(m => mesCurto(m).toLowerCase()).join(', ')}`,
+    estimado: 'a soma das categorias', manual: 'o valor que você informou', sem: 'sem dados ainda',
+  };
+
+  if (!pend.length && !feitas.length) {
+    return `<div class="cartao boas-vindas">
+      <div class="bv-icone">🛒</div>
+      <h2>O que você quer comprar?</h2>
+      <p class="nota">Anote o que pretende comprar e quanto custa. O Valora olha o que entra e o que sai por mês e mostra se dá para comprar agora ou em que mês vai caber, sem apertar as outras contas.</p>
+      <div class="botoes centro"><button class="botao" data-acao="nova-compra">Adicionar a primeira compra</button></div>
+      <p class="nota cp-base">Conta usada: entra ${brl(b.entrada)} (${fonte[b.fonteEntrada]}) e sai ≈ ${brl(b.gasto)} (${fonte[b.fonteGasto]}) · <button class="link" data-acao="base-compras">ajustar</button></p>
+    </div>`;
+  }
+
+  const linha = (p, i) => {
+    const it = p.item, q = quandoCabe(p, atual, { curto: true });
+    return `<div class="cp-linha">
+      <span class="cp-ordem">
+        <button class="cp-seta" data-acao="mover-compra" data-id="${esc(it.id)}" data-passo="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir prioridade">▲</button>
+        <button class="cp-seta" data-acao="mover-compra" data-id="${esc(it.id)}" data-passo="1" ${i === pr.plano.length - 1 ? 'disabled' : ''} aria-label="Descer prioridade">▼</button>
+      </span>
+      <button class="cp-meio" data-acao="editar-compra" data-id="${esc(it.id)}">
+        <span class="item-desc">${esc(it.nome)}</span>
+        <span class="item-sub">${formaCompra(it)}${it.desejado ? ` · quero em ${esc(mesCurto(it.desejado).toLowerCase())}/${it.desejado.slice(2, 4)}` : ''}</span>
+      </button>
+      <span class="cp-fim"><b>${brl(it.valor)}</b><span class="cp-quando status-${q.cls}"><i></i>${esc(q.txt)}</span></span>
+    </div>`;
+  };
+
+  // linha do tempo: só os meses com compra
+  const porMes = new Map();
+  pr.plano.filter(p => p.mes).forEach(p => porMes.set(p.mes, [...(porMes.get(p.mes) || []), p]));
+  const tempo = [...porMes.keys()].sort().map(m => {
+    const l = pr.linha.find(x => x.mes === m);
+    const itens = porMes.get(m);
+    return `<div class="cp-mes">
+      <div class="cp-mes-nome"><b>${esc(nomeMes(m))}</b><small>${m === atual ? 'este mês' : ''}</small></div>
+      <div class="cp-mes-itens">${itens.map(p => `<span>${esc(p.item.nome)} <small>${p.item.parcelas > 1 ? `1ª de ${p.item.parcelas} · ${brl(p.parcela)}` : brl(p.item.valor)}</small></span>`).join('')}
+        <small class="cp-sobra">Sobra no fim do mês: ${brl(l?.acumulado ?? 0)}</small></div>
+    </div>`;
+  }).join('');
+
+  return `
+  <div class="resumo-custos cp-resumo">
+    <div class="rc"><span>Dá para gastar hoje</span><b class="${pr.cabeHoje > 0 ? 'ouro-txt' : ''}">${brl(pr.cabeHoje)}</b><small>sem atrasar a lista</small></div>
+    <div class="rc"><span>Sobra por mês</span><b class="${b.sobra < 0 ? 'neg' : ''}">${brl(b.sobra)}</b><small>entra − sai${b.folga ? ' − folga' : ''}</small></div>
+    <div class="rc"><span>Total da lista</span><b>${brl(totalLista)}</b><small>${pend.length} ${pend.length === 1 ? 'item' : 'itens'}</small></div>
+    <div class="rc"><span>Tudo comprado</span><b>${ultimo ? esc(mesCurto(ultimo)) + (ultimo.slice(0, 4) !== atual.slice(0, 4) ? `/${ultimo.slice(2, 4)}` : '') : pend.length ? '—' : 'pronto'}</b><small>${ultimo ? (ultimo === atual ? 'este mês' : 'no ritmo de hoje') : pend.length ? 'algo não cabe' : ''}</small></div>
+  </div>
+  <p class="nota cp-base">Conta usada: entra ${brl(b.entrada)} por mês (${fonte[b.fonteEntrada]}) e sai ≈ ${brl(b.gasto)} (${fonte[b.fonteGasto]})${b.folga ? `, guardando ${brl(b.folga)} de folga` : ''}. O que sobra num mês passa para o seguinte. · <button class="link" data-acao="base-compras">ajustar</button></p>
+
+  <section class="cartao">
+    <div class="cartao-topo"><h2>Lista de compras</h2><button class="botao" data-acao="nova-compra">+ Adicionar</button></div>
+    ${pend.length ? `<p class="nota">A ordem é a prioridade: o dinheiro vai primeiro para quem está em cima. Toque numa compra para editar ou marcar como comprada.</p>
+    <div class="cp-lista">${pr.plano.map(linha).join('')}</div>` : '<div class="vazio">Nada na lista. Tudo comprado!</div>'}
+  </section>
+
+  ${tempo ? `<section class="cartao"><h2>Quando comprar</h2><div class="cp-tempo">${tempo}</div></section>` : ''}
+
+  ${feitas.length ? `<section class="cartao"><h2>Já comprei</h2><div class="lista">${feitas.map(it => `<button class="item" data-acao="editar-compra" data-id="${esc(it.id)}">
+      <span class="item-icone" style="background:var(--verde)">✓</span>
+      <span class="item-meio"><span class="item-desc">${esc(it.nome)}</span><span class="item-sub">comprado em ${dataCurta(it.comprado.data)} · ${formaCompra(it)}</span></span>
+      <span class="item-valor">${brl(it.valor)}</span></button>`).join('')}</div></section>` : ''}`;
 }
 
 // ---------- Open Finance (bancos e boletos) · aba de Configurações ----------
